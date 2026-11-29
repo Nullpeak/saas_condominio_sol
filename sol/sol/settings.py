@@ -26,6 +26,20 @@ SECRET_KEY = 'django-insecure-8*0riol)&(jsvjl*51_b1#!5cdg%7k8x^6+7hwusyl=3p)4+o=
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").strip().lower() in {"1", "true", "yes", "on"}
 
+# Las cookies viajan solo por HTTPS cuando el sitio se publica. En desarrollo
+# local HTTP quedan desactivadas; se pueden forzar al probar detrás de ngrok.
+_secure_cookies_env = os.environ.get("DJANGO_SECURE_COOKIES")
+SECURE_COOKIES = (
+    not DEBUG
+    if _secure_cookies_env is None or not _secure_cookies_env.strip()
+    else _secure_cookies_env.strip().lower() in {"1", "true", "yes", "on"}
+)
+SESSION_COOKIE_SECURE = SECURE_COOKIES
+CSRF_COOKIE_SECURE = SECURE_COOKIES
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+
 ALLOWED_HOSTS = ['*']
 
 # Trusted HTTPS origins for local testing through a temporary tunnel (for example ngrok).
