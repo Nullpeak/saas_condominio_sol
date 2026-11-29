@@ -163,7 +163,11 @@ def actualizar_estado_pago(pago, resultado):
             pago.save(update_fields=["estado", "detalle_estado", "actualizado"])
         else:
             pago.estado = PagoOnline.Estado.PENDIENTE
-            pago.detalle_estado = "webpay_pending"
+            # Mantener el estado técnico devuelto por Transbank para diagnóstico.
+            # Estos campos no contienen el token ni datos de tarjeta.
+            status = str(resultado.get("status") or "UNKNOWN")[:40]
+            response_code = str(resultado.get("response_code") or "")[:12]
+            pago.detalle_estado = f"webpay_pending:{status}:{response_code}"[:100]
             pago.save(update_fields=["estado", "detalle_estado", "actualizado"])
     return pago
 

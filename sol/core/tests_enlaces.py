@@ -13,6 +13,7 @@ class EnlacesTests(TestCase):
         return RequestFactory().get("/", HTTP_HOST=host)
 
     @mock.patch("core.enlaces.ip_red_local", return_value="192.168.1.25")
+    @override_settings(SITIO_URL="")
     def test_localhost_se_cambia_por_ip_de_red(self, _):
         self.assertEqual(base_publica(self.req("127.0.0.1:8000")), ("http", "192.168.1.25:8000"))
         self.assertEqual(base_publica(self.req("localhost:8000")), ("http", "192.168.1.25:8000"))
@@ -23,6 +24,7 @@ class EnlacesTests(TestCase):
         self.assertEqual(url_publica(self.req("localhost:8000"), "/x/"), "https://condominio.cl/x/")
 
     @mock.patch("core.enlaces.ip_red_local", return_value="192.168.1.25")
+    @override_settings(SITIO_URL="")
     def test_correo_de_recuperacion_usa_ip(self, _):
         u = get_user_model().objects.create_user("ana", "ana@x.cl", "clave-segura-123")
         Usuario.objects.create(user=u, nombre="Ana", apellido="T", email="ana@x.cl", rol=Usuario.Rol.RESIDENTE)

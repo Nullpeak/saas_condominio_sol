@@ -2,6 +2,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from datetime import timedelta
 import hashlib
 import json
+import logging
 
 from django.conf import settings
 from django.contrib import messages
@@ -27,6 +28,8 @@ from .mercadopago import MercadoPagoError, crear_checkout, crear_intento_oauth, 
 from .webpay import WebpayError, actualizar_estado_pago as actualizar_estado_webpay, cifrar_api_key, consultar_transaccion as consultar_webpay, confirmar_transaccion as confirmar_webpay, crear_transaccion as crear_transaccion_webpay, validar_api_key, validar_codigo_comercio
 
 ROLES_GESTION = {Usuario.Rol.SUPER, Usuario.Rol.ADMINISTRADOR, Usuario.Rol.GESTOR}
+logger = logging.getLogger(__name__)
+WEBPAY_CHECKOUT_TIMEOUT = timedelta(minutes=10)
 MESES_NOMBRE = [
     (1, "Enero"), (2, "Febrero"), (3, "Marzo"), (4, "Abril"),
     (5, "Mayo"), (6, "Junio"), (7, "Julio"), (8, "Agosto"),
@@ -36,6 +39,22 @@ MESES_NOMBRE = [
 
 def perfil(request):
     return request.user.usuario
+
+
+def registrar_diagnostico_webpay(pago, respuesta):
+    """Registra solo estado/códigos no sensibles para analizar respuestas del proveedor."""
+    try:
+        monto_proveedor = int(respuesta.get("amount"))
+    except (TypeError, ValueError):
+        monto_proveedor = None
+    logger.info(
+        "Respuesta Webpay pago=%s status=%s response_code=%s monto_coincide=%s orden_coincide=%s",
+        pago.referencia_externa,
+        respuesta.get("status"),
+        respuesta.get("response_code"),
+        monto_proveedor == int(pago.monto) if monto_proveedor is not None else False,
+        respuesta.get("buy_order") == pago.orden_proveedor,
+    )
 
 
 def condominios_permitidos(usuario):
@@ -237,12 +256,19 @@ def periodo_eliminar(request, periodo_id):
 def detalle(request, periodo_id):
     usuario = perfil(request)
     periodo = get_object_or_404(Periodo.objects.select_related("condominio"), pk=periodo_id)
-    if not usuario.puede_acceder_condominio(periodo.condominio_id):
-        messages.error(request, "No tienes acceso a este condominio.")
-        return redirect("gastos_comunes:lista")
     es_gestion = usuario.rol in ROLES_GESTION
     if not es_gestion:
-        unidades_residente = Unidad.objects.filter(Q(dueno=usuario) | Q(arrendatario=usuario)).distinct()
+        if usuario.rol != Usuario.Rol.RESIDENTE:
+            return HttpResponseForbidden("No tienes acceso a este período.")
+        # La ficha de Usuario solo guarda un condominio principal. El acceso de
+        # residentes a gastos comunes debe salir de sus unidades vinculadas.
+        unidades_residente = Unidad.objects.filter(
+            Q(dueno=usuario) | Q(arrendatario=usuario),
+            edificio__condominio=periodo.condominio,
+        ).distinct()
+        if not unidades_residente.exists():
+            messages.error(request, "No tienes acceso a este condominio.")
+            return redirect("gastos_comunes:lista")
         unidad_param = request.GET.get("unidad", "").strip()
         unidad_seleccionada = None
         if unidad_param:
@@ -295,6 +321,10 @@ def detalle(request, periodo_id):
             "pagos_online_configurados": cuenta_conectada,
             "pagos_online": pagos_online,
         })
+
+    if not usuario.puede_acceder_condominio(periodo.condominio_id):
+        messages.error(request, "No tienes acceso a este condominio.")
+        return redirect("gastos_comunes:lista")
 
     item_form = ItemGastoForm(periodo=periodo)
     pago_form = PagoForm()
@@ -589,16 +619,65 @@ def iniciar_pago_online(request, liquidacion_id):
         if intento_abierto.usuario_id != usuario.pk:
             messages.info(request, "Ya hay un intento de pago abierto para esta liquidación. Espera su resultado antes de iniciar otro.")
             return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
-        if intento_abierto.monto != monto:
-            messages.error(request, "Ya hay un pago en línea pendiente para esta unidad. Revisa su estado antes de iniciar otro.")
-            return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
-        # Reutilizar una orden únicamente mientras siga abierta.
-        if intento_abierto.url_pago and intento_abierto.token_webpay:
-            return render(request, "gastos_comunes/webpay_redirect.html", {
-                "url_webpay": intento_abierto.url_pago,
-                "token_webpay": intento_abierto.token_webpay,
-            })
-        if not intento_abierto.token_webpay:
+        if intento_abierto.token_webpay:
+            try:
+                estado_proveedor = consultar_webpay(conexion, intento_abierto.token_webpay)
+                registrar_diagnostico_webpay(intento_abierto, estado_proveedor)
+                if estado_proveedor.get("status") == "AUTHORIZED":
+                    estado_proveedor = confirmar_webpay(conexion, intento_abierto.token_webpay)
+                    registrar_diagnostico_webpay(intento_abierto, estado_proveedor)
+                intento_abierto = actualizar_estado_webpay(intento_abierto, estado_proveedor)
+            except WebpayError:
+                logger.exception(
+                    "No se pudo verificar el intento Webpay %s antes de iniciar otro.",
+                    intento_abierto.referencia_externa,
+                )
+                messages.error(
+                    request,
+                    "No pudimos confirmar el estado del intento anterior con Transbank. "
+                    "Por seguridad, no iniciaremos otro cobro; vuelve a intentar en unos minutos.",
+                )
+                return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+
+            if intento_abierto.estado == PagoOnline.Estado.APROBADO:
+                return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
+            if intento_abierto.estado in {PagoOnline.Estado.RECHAZADO, PagoOnline.Estado.CANCELADO}:
+                intento_abierto = None
+            elif estado_proveedor.get("status") == "INITIALIZED":
+                transcurrido = timezone.now() - intento_abierto.creado
+                if transcurrido >= WEBPAY_CHECKOUT_TIMEOUT:
+                    # Transbank define diez minutos de inactividad para el ambiente
+                    # de integración. Solo liberamos el reintento tras consultar su estado.
+                    intento_abierto.estado = PagoOnline.Estado.CANCELADO
+                    intento_abierto.detalle_estado = "webpay_checkout_expired"
+                    intento_abierto.save(update_fields=["estado", "detalle_estado", "actualizado"])
+                    intento_abierto = None
+                else:
+                    if intento_abierto.monto != monto:
+                        messages.error(request, "Ya hay un pago en línea pendiente para esta unidad. Espera su resultado antes de iniciar otro.")
+                        return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+                    return render(request, "gastos_comunes/webpay_redirect.html", {
+                        "url_webpay": intento_abierto.url_pago,
+                        "token_webpay": intento_abierto.token_webpay,
+                    })
+            else:
+                # Estados no concluyentes no autorizan un segundo cobro.
+                messages.error(
+                    request,
+                    "Transbank aún no entrega un resultado final del intento anterior. "
+                    "Actualiza su estado antes de volver a pagar.",
+                )
+                return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+
+        if intento_abierto:
+            if intento_abierto.monto != monto:
+                messages.error(request, "Ya hay un pago en línea pendiente para esta unidad. Revisa su estado antes de iniciar otro.")
+                return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+            if intento_abierto.url_pago and intento_abierto.token_webpay:
+                return render(request, "gastos_comunes/webpay_redirect.html", {
+                    "url_webpay": intento_abierto.url_pago,
+                    "token_webpay": intento_abierto.token_webpay,
+                })
             pago = intento_abierto
         else:
             pago = PagoOnline.objects.create(liquidacion=liquidacion, usuario=usuario, monto=monto, proveedor=PagoOnline.Proveedor.WEBPAY)
@@ -644,11 +723,31 @@ def resultado_pago_online(request, pago_id):
         try:
             if conexion:
                 estado = consultar_webpay(conexion, pago.token_webpay)
+                registrar_diagnostico_webpay(pago, estado)
                 if estado.get("status") == "AUTHORIZED":
                     estado = confirmar_webpay(conexion, pago.token_webpay)
+                    registrar_diagnostico_webpay(pago, estado)
                 pago = actualizar_estado_webpay(pago, estado)
+            else:
+                logger.error(
+                    "No hay configuración Webpay para consultar el pago %s.",
+                    pago.referencia_externa,
+                )
+                messages.error(
+                    request,
+                    "No pudimos consultar el pago porque falta la configuración Webpay de este condominio. "
+                    "El intento sigue pendiente; no vuelvas a pagar todavía.",
+                )
         except WebpayError:
-            pass
+            logger.exception(
+                "Falló la consulta del estado Webpay para el pago %s.",
+                pago.referencia_externa,
+            )
+            messages.error(
+                request,
+                "No pudimos consultar el estado con Transbank por un problema de conexión. "
+                "El intento sigue pendiente; no vuelvas a pagar todavía. Inténtalo de nuevo en unos minutos.",
+            )
     elif pago.proveedor == PagoOnline.Proveedor.MERCADOPAGO:
         payment_id = request.GET.get("payment_id") or request.GET.get("collection_id")
         order_id = request.GET.get("order_id")
@@ -712,8 +811,10 @@ def webpay_retorno(request, pago_id):
             # En timeout no llega token de retorno. Consultar estado evita declarar
             # pagado un intento que solo quedó abierto en la sesión del comprador.
             resultado = consultar_webpay(conexion, pago.token_webpay)
+            registrar_diagnostico_webpay(pago, resultado)
             if resultado.get("status") == "AUTHORIZED":
                 resultado = confirmar_webpay(conexion, pago.token_webpay)
+                registrar_diagnostico_webpay(pago, resultado)
                 pago = actualizar_estado_webpay(pago, resultado)
             else:
                 pago.estado = PagoOnline.Estado.CANCELADO
