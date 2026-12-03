@@ -1,4 +1,5 @@
 import json
+import logging
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 from datetime import time, datetime, timedelta, date
@@ -7,6 +8,8 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.conf import settings
+from django.core.mail import EmailMessage
 from django.contrib.auth.models import User
 from django.urls import reverse
 from .enlaces import base_publica
@@ -32,6 +35,9 @@ from invitaciones.models import Invitacion
 
 from .validators import *
 from .models import *
+from .forms import FormularioContacto
+
+logger = logging.getLogger(__name__)
 
 
 # ============================== FUNCIONES AUXILIARES ==============================
@@ -4759,7 +4765,54 @@ def landing(request):
     if request.user.is_authenticated:
         return redirect("inicio")
 
-    return render(request, "core/landing.html")
+    formulario = FormularioContacto(request.POST or None)
+    if request.method == "POST":
+        if formulario.is_valid():
+            if not getattr(settings, "EMAIL_HOST_USER", "") or not getattr(settings, "EMAIL_HOST_PASSWORD", ""):
+                messages.error(
+                    request,
+                    "El formulario está listo, pero falta configurar el correo saliente del sitio. No se envió la solicitud.",
+                )
+            else:
+                datos = formulario.cleaned_data
+                asunto = f"Nueva consulta desde la página: {datos['comunidad']}"
+                cuerpo = "\n".join([
+                    "Nueva solicitud de información de Comunidad al Día",
+                    "",
+                    f"Nombre: {datos['nombre']}",
+                    f"Correo: {datos['correo']}",
+                    f"Teléfono: {datos['telefono']}",
+                    f"Rol: {datos['rol']}",
+                    f"Comunidad: {datos['comunidad']}",
+                    f"Unidades aproximadas: {datos['unidades'] or 'No indicado'}",
+                    "",
+                    "¿Qué le gustaría mejorar?",
+                    datos['mensaje'] or "No indicó detalles adicionales.",
+                ])
+                try:
+                    correo = EmailMessage(
+                        subject=asunto,
+                        body=cuerpo,
+                        from_email=settings.DEFAULT_FROM_EMAIL,
+                        to=[settings.CONTACT_EMAIL],
+                        reply_to=[datos["correo"]],
+                    )
+                    if correo.send(fail_silently=False) != 1:
+                        raise RuntimeError("El backend de correo no confirmó el envío.")
+                except Exception:
+                    logger.exception("No se pudo enviar la consulta del formulario de contacto")
+                    messages.error(
+                        request,
+                        "No pudimos enviar tu solicitud en este momento. Revisa los datos e inténtalo más tarde.",
+                    )
+                else:
+                    messages.success(
+                        request,
+                        "Tu solicitud fue enviada. Nos pondremos en contacto contigo pronto.",
+                    )
+                    return redirect(f"{reverse('landing')}#contacto")
+
+    return render(request, "core/landing.html", {"formulario_contacto": formulario})
 
 
 @login_required

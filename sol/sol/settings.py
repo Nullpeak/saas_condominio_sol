@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-8*0riol)&(jsvjl*51_b1#!5cdg%7k8x^6+7hwusyl=3p)4+o='
+SECRET_KEY = os.environ['SECRET_KEY']
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").strip().lower() in {"1", "true", "yes", "on"}
@@ -188,13 +188,15 @@ LOGIN_REDIRECT_URL = "/inicio/"
 #DEFAULT_FROM_EMAIL = "no-reply@saascondominio.local"
 
 # CORREO ELECTRÓNICO
-if os.environ.get("EMAIL_HOST_USER"):
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").strip().lower() in {"1", "true", "yes", "on"}
+CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "").strip() or "ignacio.ponce.gatica@gmail.com"
+if os.environ.get("EMAIL_HOST_USER") and os.environ.get("EMAIL_HOST_PASSWORD"):
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-    EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com")
-    EMAIL_PORT = 587
-    EMAIL_USE_TLS = True
     EMAIL_HOST_USER = os.environ["EMAIL_HOST_USER"]
-    EMAIL_HOST_PASSWORD = os.environ["EMAIL_HOST_PASSWORD"]
+    # Gmail muestra las claves de aplicación agrupadas visualmente; SMTP usa los caracteres sin espacios.
+    EMAIL_HOST_PASSWORD = "".join(os.environ["EMAIL_HOST_PASSWORD"].split())
     DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER)
 else:
     # Sin credenciales: los correos salen por la terminal (desarrollo)
