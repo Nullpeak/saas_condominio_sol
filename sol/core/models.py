@@ -679,6 +679,23 @@ class HistorialAdministrativo(models.Model):
         return f"{self.get_accion_display()} · {self.modelo} #{self.objeto_id}"
 
 
+class DetalleCambioAlicuota(models.Model):
+    """Snapshot de una alícuota dentro de una operación masiva auditada."""
+    historial = models.ForeignKey(
+        HistorialAdministrativo,
+        on_delete=models.CASCADE,
+        related_name="detalle_alicuotas",
+    )
+    edificio = models.CharField(max_length=120)
+    unidad = models.CharField(max_length=30)
+    alicuota_anterior = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    alicuota_nueva = models.DecimalField(max_digits=9, decimal_places=6)
+
+    class Meta:
+        ordering = ["edificio", "unidad", "pk"]
+        indexes = [models.Index(fields=["historial", "edificio"], name="core_det_alic_hist_edif_idx")]
+
+
 class SolicitudBajaArrendatario(models.Model):
     """
     El dueño de una unidad pide dar de baja a su arrendatario.

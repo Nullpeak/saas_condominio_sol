@@ -49,6 +49,7 @@
                                 {% for cambio in evento.campos %}<tr><td>{{ cambio.campo|default:cambio }}</td><td>{{ cambio.antes|default:"—" }}</td><td>{{ cambio.despues|default:"—" }}</td></tr>{% endfor %}
                             </tbody></table></div>
                         </details>{% endif %}
+                        {% if evento.modelo == "Alícuotas" %}<a class="button button-secondary btn-sm mt-2" href="{% url 'historial_alicuotas_detalle' evento.pk %}">Revisar cambios por unidad</a>{% endif %}
                     </td>
                 </tr>
             {% empty %}<tr><td colspan="5" class="text-center text-secondary py-5">No hay movimientos que coincidan con los filtros.</td></tr>{% endfor %}

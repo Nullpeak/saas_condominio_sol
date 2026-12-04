@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
+from core.audit import omitir_auditoria_unidades, registrar_resumen_alicuotas
 from core.paginacion import paginar
 from django.db import OperationalError, transaction
 from django.db.models import Q
@@ -387,8 +388,15 @@ def detalle(request, periodo_id):
                     return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
         elif accion == "coeficientes" and periodo.estado == Periodo.Estado.BORRADOR:
             try:
-                importar_alicuotas(request, periodo)
-                messages.success(request, "Alícuotas importadas. Verifica que sumen 100% antes de calcular.")
+                resultado = importar_alicuotas(request, periodo)
+                if resultado["actualizadas"]:
+                    messages.success(
+                        request,
+                        f"Planilla aplicada: {resultado['actualizadas']} unidades cambiaron. "
+                        "El detalle quedó agrupado en el historial administrativo.",
+                    )
+                else:
+                    messages.info(request, "La planilla es válida y no contenía cambios nuevos para guardar.")
                 return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
             except (ValueError, ValidationError, KeyError, InvalidOperation, UnicodeDecodeError) as exc:
                 messages.error(request, f"No se importó el archivo: {error_formulario(exc)}")
@@ -397,19 +405,39 @@ def detalle(request, periodo_id):
                 edificio__condominio=periodo.condominio,
                 edificio__activo=True,
                 activo=True,
-            ).order_by("pk"))
+            ).select_related("edificio").order_by("pk"))
             if not unidades_activas:
                 messages.error(request, "El condominio no tiene unidades activas para asignar alícuotas.")
             else:
+                suma_antes = sum((u.alicuota or Decimal("0") for u in unidades_activas), Decimal("0"))
                 precision = Decimal("0.000001")
                 valor_base = (Decimal("100") / len(unidades_activas)).quantize(
                     precision, rounding=ROUND_HALF_UP
                 )
                 diferencia = int(((Decimal("100") - valor_base * len(unidades_activas)) / precision).to_integral_value())
                 ajuste = precision if diferencia > 0 else -precision
+                cambios = []
                 for indice, unidad in enumerate(unidades_activas):
-                    unidad.alicuota = valor_base + (ajuste if indice < abs(diferencia) else Decimal("0"))
-                Unidad.objects.bulk_update(unidades_activas, ["alicuota"])
+                    anterior = unidad.alicuota
+                    nueva = valor_base + (ajuste if indice < abs(diferencia) else Decimal("0"))
+                    unidad.alicuota = nueva
+                    if anterior != nueva:
+                        cambios.append({
+                            "edificio": unidad.edificio.nombre,
+                            "unidad": unidad.numero_unidad,
+                            "antes": anterior,
+                            "despues": nueva,
+                        })
+                suma_despues = sum((u.alicuota or Decimal("0") for u in unidades_activas), Decimal("0"))
+                with transaction.atomic():
+                    Unidad.objects.bulk_update(unidades_activas, ["alicuota"])
+                    registrar_resumen_alicuotas(
+                        periodo.condominio,
+                        "Asignación de partes iguales",
+                        cambios,
+                        suma_antes,
+                        suma_despues,
+                    )
                 messages.success(
                     request,
                     f"Se asignaron alícuotas iguales a {len(unidades_activas)} unidades activas. "
@@ -1094,8 +1122,14 @@ def _filas_csv(request):
 def importar_alicuotas(request, periodo):
     requeridas = {"edificio", "unidad", "alicuota"}
     filas = leer_tabla(_filas_csv(request), requeridas)
-    por_clave = {(u.edificio.nombre, u.numero_unidad): u for u in Unidad.objects.filter(edificio__condominio=periodo.condominio, edificio__activo=True, activo=True).select_related("edificio")}
+    unidades = list(Unidad.objects.filter(
+        edificio__condominio=periodo.condominio, edificio__activo=True, activo=True,
+    ).select_related("edificio"))
+    por_clave = {(u.edificio.nombre, u.numero_unidad): u for u in unidades}
+    suma_antes = sum((u.alicuota or Decimal("0") for u in unidades), Decimal("0"))
     vistas = set()
+    cambios = []
+    unidades_modificadas = []
     for n, fila in enumerate(filas, start=2):
         if not any(str(valor or "").strip() for valor in fila.values()):
             continue
@@ -1111,8 +1145,32 @@ def importar_alicuotas(request, periodo):
         valor = Decimal(str(fila["alicuota"]).strip().replace(",", "."))
         if valor <= 0 or valor > 100:
             raise ValidationError(f"Fila {n}: la alícuota debe ser mayor que 0 y hasta 100.")
+        anterior = unidad.alicuota
+        if anterior == valor:
+            continue
         unidad.alicuota = valor
-        unidad.save(update_fields=["alicuota"])
+        unidades_modificadas.append(unidad)
+        cambios.append({
+            "edificio": unidad.edificio.nombre,
+            "unidad": unidad.numero_unidad,
+            "antes": anterior,
+            "despues": valor,
+        })
+    with omitir_auditoria_unidades():
+        for unidad in unidades_modificadas:
+            unidad.save(update_fields=["alicuota"])
+    suma_despues = sum((u.alicuota or Decimal("0") for u in unidades), Decimal("0"))
+    nombre_archivo = getattr(request.FILES.get("archivo"), "name", "planilla")
+    nombre_archivo = nombre_archivo.replace("\\", "/").rsplit("/", 1)[-1][:100]
+    registrar_resumen_alicuotas(
+        periodo.condominio,
+        f"Importación de planilla · {nombre_archivo}",
+        cambios,
+        suma_antes,
+        suma_despues,
+        filas_sin_cambio=len(vistas) - len(cambios),
+    )
+    return {"actualizadas": len(cambios), "sin_cambio": len(vistas) - len(cambios)}
 
 
 @transaction.atomic
