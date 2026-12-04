@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from .respaldo_views import abrir_respaldo_gasto
 
 app_name = "gastos_comunes"
 urlpatterns = [
@@ -7,6 +8,7 @@ urlpatterns = [
     path("nuevo/", views.periodo_nuevo, name="periodo_nuevo"),
     path("periodo/<int:periodo_id>/eliminar/", views.periodo_eliminar, name="periodo_eliminar"),
     path("periodo/<int:periodo_id>/", views.detalle, name="detalle"),
+    path("gasto/<int:gasto_id>/respaldo/", abrir_respaldo_gasto, name="respaldo_gasto"),
     path("periodo/<int:periodo_id>/buscar-unidades-pago/", views.buscar_unidades_pago, name="buscar_unidades_pago"),
     path("unidad/<int:unidad_id>/cartola/", views.cartola_unidad, name="cartola_unidad"),
     path("pagos/iniciar/<int:liquidacion_id>/", views.iniciar_pago_online, name="pago_iniciar"),
