@@ -1,0 +1,55 @@
+{% extends "core/base.html" %}
+
+{% block title %}Detalle de alícuotas | Comunidad al Día{% endblock %}
+{% block page_title %}Detalle de alícuotas{% endblock %}
+
+{% block content %}
+<section class="card mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <span class="text-primary fw-semibold small">HISTORIAL DE CAMBIOS</span>
+            <h1 class="h4 mt-1 mb-1">{{ evento.condominio.nombre }}</h1>
+            <p class="text-secondary mb-0">{{ evento.objeto }} · {{ evento.creado|date:"d/m/Y H:i" }}</p>
+        </div>
+        <a class="button button-secondary" href="{% url 'historial_administrativo' %}">Volver al historial</a>
+    </div>
+    <div class="d-flex flex-wrap gap-3 mt-3 text-secondary small">
+        <span>Realizado por: <strong>{{ evento.actor.nombre|default:"Cuenta eliminada" }}{% if evento.actor %} {{ evento.actor.apellido }}{% endif %}</strong></span>
+        <span>{{ evento.detalle_alicuotas.count }} unidades con cambios</span>
+    </div>
+</section>
+
+<section class="card">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+        <div>
+            <h2 class="h5 mb-1">Cambios por unidad</h2>
+            <p class="text-secondary mb-0">Compara la alícuota anterior con la nueva. La lista está paginada para facilitar la revisión.</p>
+        </div>
+        <form method="get" class="d-flex flex-wrap align-items-end gap-2">
+            <div>
+                <label class="form-label mb-1" for="q">Buscar edificio o unidad</label>
+                <input class="form-control" id="q" name="q" type="search" value="{{ busqueda }}" placeholder="Ej.: Edificio 2 o 2-105">
+            </div>
+            <button class="button" type="submit">Buscar</button>
+            {% if busqueda %}<a class="button button-secondary" href="{% url 'historial_alicuotas_detalle' evento.pk %}">Limpiar</a>{% endif %}
+        </form>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Edificio</th><th>Unidad</th><th>Alícuota anterior</th><th>Alícuota nueva</th></tr></thead>
+            <tbody>
+                {% for detalle in detalles %}
+                <tr>
+                    <td>{{ detalle.edificio }}</td>
+                    <td>{{ detalle.unidad }}</td>
+                    <td>{% if detalle.tiene_alicuota_anterior %}{{ detalle.alicuota_anterior|floatformat:6 }}%{% else %}<span class="text-secondary">Sin configurar</span>{% endif %}</td>
+                    <td class="fw-semibold">{{ detalle.alicuota_nueva|floatformat:6 }}%</td>
+                </tr>
+                {% empty %}<tr><td colspan="4" class="text-center text-secondary py-5">{% if busqueda %}No hay unidades que coincidan con la búsqueda.{% else %}Esta operación no tiene detalles por unidad.{% endif %}</td></tr>{% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "core/_paginacion.html" %}
+</section>
+{% endblock %}

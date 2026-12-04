@@ -99,6 +99,11 @@ urlpatterns = [
 
     path("reportes/", reportes, name="reportes"),
     path("historial-administrativo/", historial_administrativo, name="historial_administrativo"),
+    path(
+        "historial-administrativo/alicuotas/<int:historial_id>/",
+        historial_alicuotas_detalle,
+        name="historial_alicuotas_detalle",
+    ),
 
 
     #============== USUARIOS ==============

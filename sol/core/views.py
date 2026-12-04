@@ -18,7 +18,7 @@ from django.urls import reverse_lazy
 from django.db import transaction
 from django.db.models import Count, OuterRef, Prefetch, Q, Subquery, Sum
 from django.core.exceptions import ValidationError
-from django.http import JsonResponse
+from django.http import HttpResponseForbidden, JsonResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from launch.guards import setup_disponible
@@ -862,6 +862,35 @@ def historial_administrativo(request):
         "acciones": HistorialAdministrativo.Accion.choices,
         "desde": desde,
         "hasta": hasta,
+        "busqueda": busqueda,
+        **paginacion,
+    })
+
+
+@login_required
+def historial_alicuotas_detalle(request, historial_id):
+    actor = obtener_usuario(request)
+    if actor.rol not in (Usuario.Rol.SUPER, Usuario.Rol.ADMINISTRADOR, Usuario.Rol.GESTOR):
+        return redirect("inicio")
+
+    evento = get_object_or_404(
+        HistorialAdministrativo.objects.select_related("actor", "condominio"),
+        pk=historial_id,
+        modelo="Alícuotas",
+    )
+    if actor.rol != Usuario.Rol.SUPER and not actor.puede_acceder_condominio(evento.condominio_id):
+        return HttpResponseForbidden("No tienes acceso al historial de este condominio.")
+
+    busqueda = request.GET.get("q", "").strip()[:100]
+    detalles = evento.detalle_alicuotas.all()
+    if busqueda:
+        detalles = detalles.filter(Q(edificio__icontains=busqueda) | Q(unidad__icontains=busqueda))
+    paginacion = paginar(request, detalles, por_pagina=50)
+    for detalle in paginacion["page_obj"].object_list:
+        detalle.tiene_alicuota_anterior = detalle.alicuota_anterior is not None
+    return render(request, "core/historial_alicuotas_detalle.html", {
+        "evento": evento,
+        "detalles": paginacion["page_obj"],
         "busqueda": busqueda,
         **paginacion,
     })

@@ -8,12 +8,14 @@ from django.utils import timezone
 
 from .models import (
     AreaComun, Condominio, Edificio, EspacioEstacionamiento,
-    HistorialAdministrativo, HorarioAreaComun, Pago, Reservacion, SolicitudBajaArrendatario, Unidad, Usuario,
+    DetalleCambioAlicuota, HistorialAdministrativo, HorarioAreaComun, Pago, Reservacion,
+    SolicitudBajaArrendatario, Unidad, Usuario,
 )
 
 
 _actor_actual = ContextVar("actor_auditoria", default=None)
 _omitir_auditoria_liquidaciones = ContextVar("omitir_auditoria_liquidaciones", default=False)
+_omitir_auditoria_unidades = ContextVar("omitir_auditoria_unidades", default=False)
 _MODELOS = {}
 _CAMPOS_EXCLUIDOS = {
     "password", "access_token", "refresh_token", "token", "secret",
@@ -74,6 +76,48 @@ def omitir_auditoria_liquidaciones():
         yield
     finally:
         _omitir_auditoria_liquidaciones.reset(token)
+
+
+@contextmanager
+def omitir_auditoria_unidades():
+    """Permite reemplazar eventos por unidad con un evento masivo resumido."""
+    token = _omitir_auditoria_unidades.set(True)
+    try:
+        yield
+    finally:
+        _omitir_auditoria_unidades.reset(token)
+
+
+def registrar_resumen_alicuotas(condominio, origen, cambios, suma_antes, suma_despues, filas_sin_cambio=0):
+    actor = _actor_actual.get()
+    if actor is None or not actor.pk or not cambios:
+        return None
+
+    resumen = HistorialAdministrativo.objects.create(
+        actor=actor,
+        condominio=condominio,
+        accion=HistorialAdministrativo.Accion.ACTUALIZAR,
+        modelo="Alícuotas",
+        objeto_id="masivo",
+        objeto=f"Actualización de alícuotas · {origen}"[:180],
+        campos=[
+            {"campo": "Origen", "antes": "—", "despues": origen},
+            {"campo": "Unidades actualizadas", "antes": "—", "despues": str(len(cambios))},
+            {"campo": "Filas sin variación", "antes": "—", "despues": str(filas_sin_cambio)},
+            {"campo": "Suma de alícuotas activas", "antes": f"{suma_antes:.6f}%", "despues": f"{suma_despues:.6f}%"},
+        ],
+    )
+    DetalleCambioAlicuota.objects.bulk_create([
+        DetalleCambioAlicuota(
+            historial=resumen,
+            edificio=cambio["edificio"],
+            unidad=cambio["unidad"],
+            alicuota_anterior=cambio["antes"],
+            alicuota_nueva=cambio["despues"],
+        )
+        for cambio in cambios
+    ])
+    return resumen
 
 
 def registrar_resumen_liquidacion(periodo, unidades, total_anterior, total_nuevo):
@@ -187,6 +231,9 @@ def conectar_senales():
 
 
 def _antes_de_guardar(sender, instance, raw=False, **kwargs):
+    if sender._meta.label_lower == "core.unidad" and _omitir_auditoria_unidades.get():
+        instance._audit_cambios = []
+        return
     if sender._meta.label_lower == "gastos_comunes.liquidacion" and _omitir_auditoria_liquidaciones.get():
         instance._audit_cambios = []
         return
@@ -221,6 +268,8 @@ def _antes_de_guardar(sender, instance, raw=False, **kwargs):
 
 def _despues_de_guardar(sender, instance, created=False, raw=False, **kwargs):
     if raw:
+        return
+    if sender._meta.label_lower == "core.unidad" and _omitir_auditoria_unidades.get():
         return
     if sender._meta.label_lower == "gastos_comunes.liquidacion" and _omitir_auditoria_liquidaciones.get():
         return
