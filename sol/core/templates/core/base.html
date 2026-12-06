@@ -373,27 +373,110 @@
         .table th { color: #475569; font-size: 13px; font-weight: 600; }
         .table td, .table th { padding: 13px 11px; }
 
+        /* ============================== MENÚ HAMBURGUESA ============================== */
+        .menu-toggle, .menu-close, .menu-overlay, .menu-logout { display: none; }
+        .sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
         /* Adaptación a pantallas pequeñas */
         @media (max-width: 800px) {
-            .sidebar { width: 190px; }
             .topbar { padding: 12px 18px; }
             .main { padding: 22px 20px; }
         }
 
-        @media (max-width: 600px) {
+        /* Tablet y celular: el menú lateral pasa a ser un panel que se abre con la hamburguesa */
+        @media (max-width: 991.98px) {
             .app { display: block; }
-            .sidebar { position: static; width: 100%; height: auto; overflow: visible; padding: 14px; }
-            .logo { padding-bottom: 12px; }
-            .menu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px 7px; }
-            .menu-title { grid-column:1/-1; }
-            .menu-title { margin:10px 8px 4px; }
-            .menu a { min-width:0; min-height:44px; padding:8px; }
-            .menu-link-label { overflow-wrap:anywhere; }
-            .topbar { min-height: 60px; padding: 12px 15px; }
+            .sidebar {
+                position: fixed;
+                top: 0;
+                left: 0;
+                z-index: 1050;
+                width: min(300px, 86vw);
+                height: 100vh;
+                height: 100dvh;
+                padding: 18px 14px calc(18px + env(safe-area-inset-bottom));
+                transform: translateX(-100%);
+                visibility: hidden;
+                transition: transform .25s ease, visibility 0s linear .25s;
+                box-shadow: 0 0 40px rgb(0 0 0 / 35%);
+                overscroll-behavior: contain;
+            }
+            .app.menu-abierto .sidebar {
+                transform: none;
+                visibility: visible;
+                transition: transform .25s ease;
+            }
+            .logo { padding: 0 6px 0 10px; }
+            .sidebar-head { margin-bottom: 14px; }
+            .menu-close {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 40px;
+                height: 40px;
+                border: 0;
+                border-radius: 8px;
+                background: transparent;
+                color: #dbe3ee;
+                cursor: pointer;
+            }
+            .menu-close:hover { background: #1b3b39; color: #fff; }
+            .menu-close:focus-visible, .menu-toggle:focus-visible { outline: 2px solid var(--cad-lime); outline-offset: 2px; }
+            .menu a { min-height: 44px; font-size: 14px; }
+            .menu-logout {
+                display: flex;
+                margin-top: 18px;
+                padding-top: 14px;
+                border-top: 1px solid #1f4744;
+            }
+            .menu-logout a { flex: 1; color: #fca5a5; }
+            .menu-logout a:hover { background: #3b1d1d; color: #fecaca; }
+            .menu-logout .menu-icon { color: #fca5a5; }
+
+            .menu-overlay {
+                display: block;
+                position: fixed;
+                inset: 0;
+                z-index: 1040;
+                background: rgb(15 23 42 / 50%);
+                opacity: 0;
+                pointer-events: none;
+                transition: opacity .25s ease;
+            }
+            .app.menu-abierto .menu-overlay { opacity: 1; pointer-events: auto; }
+            body.menu-bloqueado { overflow: hidden; }
+
+            .topbar { position: sticky; top: 0; z-index: 1030; }
+            .topbar-start { display: flex; align-items: center; gap: 10px; min-width: 0; }
+            .page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .menu-toggle {
+                display: inline-flex;
+                flex: 0 0 auto;
+                align-items: center;
+                justify-content: center;
+                width: 42px;
+                height: 40px;
+                padding: 0;
+                border: 1px solid #e5e7eb;
+                border-radius: 7px;
+                background: #f1f5f9;
+                color: var(--cad-ink);
+                cursor: pointer;
+            }
+            .menu-toggle:hover { background: #e2e8f0; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .sidebar, .menu-overlay { transition: none !important; }
+        }
+
+        @media (max-width: 600px) {
+            .topbar { min-height: 60px; padding: 10px 12px; gap: 10px; }
             .page-title { font-size: 16px; }
-            .user-area { gap: 8px; }
+            .user-area { gap: 8px; flex-shrink: 0; }
             .user-info { display: none; }
-            .logout { padding: 7px 9px; }
+            .user-chip { padding: 2px; }
+            .topbar .logout { display: none; }  /* en celular está dentro del menú */
             .main { padding: 18px 14px; }
             .card { padding: 18px; }
             .page-intro h1 { font-size: 22px; }
@@ -406,10 +489,15 @@
 
 <body>
 {% with perfil=request.user.usuario %}
-<div class="app">
+<div class="app" id="appShell">
 
-    <aside class="sidebar">
-        <div class="logo">Comunidad <span>al Día</span></div>
+    <aside class="sidebar" id="sidebar" aria-label="Menú">
+        <div class="sidebar-head">
+            <div class="logo">Comunidad <span>al Día</span></div>
+            <button type="button" class="menu-close" id="menuClose" aria-label="Cerrar menú">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </div>
 
         <nav class="menu" id="sideMenu" aria-label="Navegación principal">
             <div class="menu-title">Principal</div>
@@ -446,12 +534,21 @@
                 <a href="{% url 'mis_datos' %}" data-menu-link class="{% if request.resolver_match.url_name == 'mis_datos' %}active{% endif %}"><svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg><span class="menu-link-label">Mis datos</span></a>
             {% endif %}
         </nav>
+        <div class="menu menu-logout">
+            <a href="{% url 'logout' %}"><svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11"/></svg><span class="menu-link-label">Cerrar sesión</span></a>
+        </div>
     </aside>
+    <div class="menu-overlay" id="menuOverlay" aria-hidden="true"></div>
 
     <div class="content">
         <header class="topbar">
-            <div class="page-title">
-                {% block page_title %}Comunidad al Día{% endblock %}
+            <div class="topbar-start">
+                <button type="button" class="menu-toggle" id="menuToggle" aria-label="Abrir menú" aria-controls="sidebar" aria-expanded="false">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                </button>
+                <div class="page-title">
+                    {% block page_title %}Comunidad al Día{% endblock %}
+                </div>
             </div>
 
             <div class="user-area">
@@ -529,6 +626,46 @@
 ></script>
 
 <script>
+// Menú hamburguesa (pantallas < 992px)
+(function () {
+    const app = document.getElementById("appShell");
+    const toggle = document.getElementById("menuToggle");
+    const cerrarBtn = document.getElementById("menuClose");
+    const overlay = document.getElementById("menuOverlay");
+    const sidebar = document.getElementById("sidebar");
+    if (!app || !toggle) return;
+    const movil = window.matchMedia("(max-width: 991.98px)");
+
+    function abrir() {
+        app.classList.add("menu-abierto");
+        document.body.classList.add("menu-bloqueado");
+        toggle.setAttribute("aria-expanded", "true");
+        const activo = sidebar.querySelector("a.active") || cerrarBtn;
+        setTimeout(() => { activo.scrollIntoView({ block: "center" }); cerrarBtn.focus({ preventScroll: true }); }, 50);
+    }
+    function cerrar(devolverFoco) {
+        if (!app.classList.contains("menu-abierto")) return;
+        app.classList.remove("menu-abierto");
+        document.body.classList.remove("menu-bloqueado");
+        toggle.setAttribute("aria-expanded", "false");
+        if (devolverFoco) toggle.focus();
+    }
+    toggle.addEventListener("click", () => app.classList.contains("menu-abierto") ? cerrar(true) : abrir());
+    cerrarBtn.addEventListener("click", () => cerrar(true));
+    overlay.addEventListener("click", () => cerrar(true));
+    document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(true); });
+    sidebar.addEventListener("click", e => { if (e.target.closest("a") && movil.matches) cerrar(false); });
+    movil.addEventListener("change", e => { if (!e.matches) cerrar(false); });
+
+    // Deslizar hacia la izquierda para cerrar
+    let x0 = null;
+    sidebar.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, { passive: true });
+    sidebar.addEventListener("touchend", e => {
+        if (x0 !== null && x0 - e.changedTouches[0].clientX > 60) cerrar(false);
+        x0 = null;
+    });
+})();
+
 (function () {
 
     const badge = document.getElementById("notifBadge");

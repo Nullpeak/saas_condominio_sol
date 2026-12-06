@@ -713,7 +713,13 @@ def iniciar_pago_online(request, liquidacion_id):
         pago = PagoOnline.objects.create(liquidacion=liquidacion, usuario=usuario, monto=monto, proveedor=PagoOnline.Proveedor.WEBPAY)
 
     sitio_url = getattr(settings, "SITIO_URL", "")
-    if not sitio_url.startswith("https://"):
+    if conexion.modo_prueba and not sitio_url.startswith("https://"):
+        # Ambiente de integración (demo local): Transbank solo redirige el navegador del
+        # residente de vuelta a la app, así que sirve la dirección por la que entró
+        # (localhost o la IP de la red, ej. http://192.168.1.25:8000). En producción
+        # se sigue exigiendo SITIO_URL con HTTPS.
+        sitio_url = request.build_absolute_uri("/").rstrip("/")
+    elif not sitio_url.startswith("https://"):
         pago.estado = PagoOnline.Estado.ERROR
         pago.detalle_estado = "https_return_url_not_configured"
         pago.save(update_fields=["estado", "detalle_estado", "actualizado"])

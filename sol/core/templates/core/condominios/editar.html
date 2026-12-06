@@ -1,291 +1,341 @@
 {% extends "core/base.html" %}
 
-{% block title %}
-Editar condominio - Comunidad al Día
-{% endblock %}
+{% block title %}Editar {{ condominio.nombre }} | Comunidad al Día{% endblock %}
+{% block page_title %}Editar condominio{% endblock %}
 
-{% block page_title %}
-Editar condominio
+{% block extra_css %}
+<style>
+    .ec-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+    .ec-head h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; }
+    .ec-head p { margin: 0; color: #64748b; }
+    .ec-volver { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #64748b; font-size: 13px; text-decoration: none; }
+    .ec-volver:hover { color: var(--cad-green); }
+    .ec-estado-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; vertical-align: middle; }
+    .ec-estado-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .ec-estado-pill.activo { background: #e8f5f1; color: #0f6b58; }
+    .ec-estado-pill.inactivo { background: #f1f5f9; color: #64748b; }
+
+    #ecErrores:focus { outline: none; }
+    .ec-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+    .ec-lateral { position: sticky; top: 20px; display: flex; flex-direction: column; gap: 18px; }
+
+    .ec-seccion { margin: 0 0 20px; padding: 22px 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
+    .ec-lateral .ec-seccion { margin: 0; padding: 20px; }
+    .ec-seccion h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+    .ec-seccion h2 svg { width: 20px; height: 20px; color: var(--cad-green); flex: 0 0 20px; }
+    .ec-seccion p.ec-desc { margin: 0 0 18px; color: #64748b; font-size: 14px; }
+
+    .ec-campo label, .ec-label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px; }
+    .ec-campo .opcional { font-weight: 400; color: #6b7280; }
+    .ec-campo .form-text { color: #64748b; font-size: 13px; }
+    .ec-seccion .form-control, .ec-seccion .form-select { min-height: 42px; border-color: #d1d5db; }
+    .ec-seccion .form-control:focus, .ec-seccion .form-select:focus { border-color: var(--cad-green); box-shadow: 0 0 0 .2rem rgb(22 124 105 / 15%); }
+
+    .ec-aviso { display: none; margin-top: 8px; padding: 9px 12px; border-radius: 8px; font-size: 13px; }
+    .ec-aviso.mas { display: block; background: #e8f5f1; color: #0f5f4f; }
+    .ec-aviso.menos { display: block; background: #fff7ed; color: #9a3412; }
+
+    /* Modalidad de mora como tarjetas seleccionables */
+    .ec-opciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .ec-opcion { position: relative; display: block; height: 100%; margin: 0; padding: 14px 16px 14px 44px; border: 1.5px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s; }
+    .ec-opcion:hover { border-color: #b7d9cf; }
+    .ec-opcion input { position: absolute; top: 17px; left: 16px; width: 17px; height: 17px; accent-color: var(--cad-green); }
+    .ec-opcion strong { display: block; font-size: 14px; margin-bottom: 3px; }
+    .ec-opcion span { display: block; color: #64748b; font-size: 13px; line-height: 1.45; }
+    .ec-opcion:has(input:checked) { border-color: var(--cad-green); background: #f2faf7; }
+    .ec-opcion:has(input:focus-visible) { outline: 2px solid var(--cad-green); outline-offset: 2px; }
+    .ec-mora-propio { display: none; margin-top: 16px; }
+    .ec-mora-propio.visible { display: block; }
+
+    /* Portada */
+    .ec-portada { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; margin-bottom: 12px; overflow: hidden; border: 1.5px dashed #cbd5e1; border-radius: 10px; background: #f8fafc; color: #94a3b8; text-align: center; font-size: 13px; }
+    .ec-portada img { width: 100%; height: 100%; object-fit: cover; }
+    .ec-portada.con-imagen { border-style: solid; border-color: #e2e8f0; }
+    .ec-portada .ec-nueva { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--cad-green); color: #fff; font-size: 11px; font-weight: 700; }
+    .ec-archivo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .ec-archivo input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .ec-archivo .nombre { min-width: 0; overflow: hidden; color: #64748b; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .ec-archivo input[type=file]:focus-visible + label { outline: 2px solid var(--cad-green); outline-offset: 2px; }
+
+    /* Estado */
+    .ec-switch { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .ec-switch .form-check-input { width: 2.6em; height: 1.4em; margin: 2px 0 0; flex: 0 0 auto; cursor: pointer; }
+    .ec-switch .form-check-input:checked { background-color: var(--cad-green); border-color: var(--cad-green); }
+    .ec-switch .form-check-input:focus { box-shadow: 0 0 0 .2rem rgb(22 124 105 / 20%); border-color: var(--cad-green); }
+    .ec-switch .form-check-input:focus:not(:checked) { --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%2386b7aa'/%3e%3c/svg%3e"); }
+    .ec-inactivo-aviso { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 13px; }
+
+    .ec-atajos a { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid #f1f5f9; color: #1f2937; text-decoration: none; font-size: 14px; }
+    .ec-atajos a:first-of-type { border-top: 0; padding-top: 0; }
+    .ec-atajos a:hover { color: var(--cad-green); }
+
+    /* Barra de acciones */
+    .ec-acciones { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: 4px -4px 0; padding: 14px 4px; background: linear-gradient(to top, #f4f6f8 70%, rgb(244 246 248 / 0)); }
+    .ec-acciones .ec-cambios { margin-right: auto; color: #64748b; font-size: 13px; }
+    .ec-acciones .ec-cambios.pendientes { color: #9a3412; font-weight: 600; }
+
+    @media (max-width: 1100px) {
+        .ec-layout { grid-template-columns: 1fr; }
+        .ec-lateral { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 700px) {
+        .ec-lateral { grid-template-columns: 1fr; }
+        .ec-opciones { grid-template-columns: 1fr; }
+        .ec-seccion { padding: 18px; }
+        .ec-head h1 { font-size: 22px; }
+        .ec-acciones { justify-content: stretch; }
+        .ec-acciones .ec-cambios { display: none; }
+        .ec-acciones .button { flex: 1; }
+    }
+</style>
 {% endblock %}
 
 {% block content %}
-
-<!-- ============================== ENCABEZADO ============================== -->
-
-<header class="page-intro">
-
-<h1>
-    Editar condominio
-</h1>
-
-<p style="color: #64748b;">
-    Modifica los datos que necesites y guarda los cambios.
-</p>
-
-</header>
-
-<!-- ============================== FORMULARIO ============================== -->
-
-<div class="card">
-
-<form method="post" enctype="multipart/form-data">
-
-    {% csrf_token %}
-
-
-    <!-- ============================== INFORMACIÓN GENERAL ============================== -->
-
-    <h3>
-        Información general
-    </h3>
-
-    <div class="grid">
-
-        <div>
-
-            <label
-                for="nombre"
-                style="display: block; margin-bottom: 6px; font-weight: 600;"
-            >
-                Nombre del condominio
-            </label>
-
-            <input
-                type="text"
-                id="nombre"
-                name="nombre"
-                value="{{ condominio.nombre }}"
-                required
-                style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 7px;"
-            >
-
-        </div>
-
-
-        <div>
-
-            <label
-                for="direccion"
-                style="display: block; margin-bottom: 6px; font-weight: 600;"
-            >
-                Dirección
-            </label>
-
-            <input
-                type="text"
-                id="direccion"
-                name="direccion"
-                value="{{ condominio.direccion }}"
-                required
-                style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 7px;"
-            >
-
-        </div>
-
-
-        <div>
-
-            <label
-                for="ciudad"
-                style="display: block; margin-bottom: 6px; font-weight: 600;"
-            >
-                Ciudad
-            </label>
-
-            <select
-                id="ciudad"
-                name="ciudad"
-                required
-                style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 7px;"
-            >
-
-                {% for ciudad in ciudades %}
-
-                    <option
-                        value="{{ ciudad.id }}"
-                        {% if condominio.ciudad_id == ciudad.id %}selected{% endif %}
-                    >
-                        {{ ciudad.nombre }}
-                    </option>
-
-                {% endfor %}
-
-            </select>
-
-        </div>
-
-        <div>
-            <label for="edificios" style="display:block; margin-bottom:6px; font-weight:600;">Cantidad de edificios</label>
-            <input type="number" id="edificios" name="edificios" min="1" value="{{ datos.edificios|default:cantidad_edificios }}" required style="width:100%; padding:10px; border:1px solid #d1d5db; border-radius:7px;">
-            <small style="display:block; margin-top:6px; color:#64748b;">Al aumentar la cantidad se crearán edificios nuevos. Para reducirla, los edificios que se quiten deben estar vacíos.</small>
-        </div>
-
-        <div>
-            <label for="estimado_personas_departamento" style="display:block; margin-bottom:6px; font-weight:600;">Estimado de personas por departamento <span style="font-weight:400; color:#6b7280;">(opcional)</span></label>
-            <input type="number" id="estimado_personas_departamento" name="estimado_personas_departamento" min="1" max="20" value="{% if datos %}{{ datos.estimado_personas_departamento }}{% else %}{{ condominio.estimado_personas_departamento|default_if_none:'' }}{% endif %}" placeholder="Ej.: 4" style="width:100%; padding:10px; border:1px solid #d1d5db; border-radius:7px;">
-            <small style="display:block; margin-top:6px; color:#64748b;">Es solo una referencia: la app te avisará cuando una unidad informe más personas, pero no la bloqueará. Déjalo vacío si no quieres usarlo.</small>
-        </div>
-
-    </div>
-
-    <h3 style="margin-top:30px;">Interés por mora</h3>
-    <p style="color:#64748b;">Elige la regla del reglamento de este condominio. La tasa queda registrada para calcular los intereses en las próximas liquidaciones.</p>
-    <div style="max-width:680px;">
-        <label for="modalidad_mora" style="display:block; margin-bottom:6px; font-weight:600;">Modalidad</label>
-        <select id="modalidad_mora" name="modalidad_mora" class="form-select" style="margin-bottom:14px;">
-            <option value="reglamento_tipo" {% if modalidad_mora == 'reglamento_tipo' or not modalidad_mora and condominio.modalidad_mora == 'reglamento_tipo' %}selected{% endif %}>Reglamento tipo: 50% del interés corriente CMF</option>
-            <option value="reglamento_propio" {% if modalidad_mora == 'reglamento_propio' or not modalidad_mora and condominio.modalidad_mora == 'reglamento_propio' %}selected{% endif %}>Reglamento propio: tasa anual indicada por la comunidad</option>
-        </select>
-        <div id="mora-reglamento-propio" class="grid" style="display:none;">
-            <div>
-                <label for="tasa_mora_anual" style="display:block; margin-bottom:6px; font-weight:600;">Tasa anual (%)</label>
-                <input id="tasa_mora_anual" name="tasa_mora_anual" type="number" min="0.0001" step="0.0001" value="{{ datos.tasa_mora_anual|default:condominio.tasa_mora_anual|default:'' }}" class="form-control">
-            </div>
-            <div>
-                <label for="fundamento_tasa_mora" style="display:block; margin-bottom:6px; font-weight:600;">Referencia del reglamento</label>
-                <input id="fundamento_tasa_mora" name="fundamento_tasa_mora" maxlength="180" value="{{ datos.fundamento_tasa_mora|default:condominio.fundamento_tasa_mora }}" class="form-control" placeholder="Ej.: artículo 12 del reglamento">
-            </div>
-        </div>
-        <div id="mora-reglamento-tipo" style="padding:12px; border-radius:7px; background:#f1f5f9; color:#475569;">
-            Se aplica el 50% de la tasa corriente anual publicada por la CMF. El administrador no ingresa una tasa manual en esta modalidad.
-        </div>
-    </div>
-
-    <script>
-        (() => {
-            const selector = document.getElementById("modalidad_mora");
-            const propio = document.getElementById("mora-reglamento-propio");
-            const tipo = document.getElementById("mora-reglamento-tipo");
-            const actualizar = () => {
-                const usarPropio = selector.value === "reglamento_propio";
-                propio.style.display = usarPropio ? "grid" : "none";
-                tipo.style.display = usarPropio ? "none" : "block";
-            };
-            selector.addEventListener("change", actualizar);
-            actualizar();
-        })();
-    </script>
-
-
-    <!-- ============================== PORTADA ============================== -->
-
-    <h3 style="margin-top: 30px;">
-        Imagen del condominio
-    </h3>
-
-    {% if condominio.portada %}
-
-        <div style="margin-bottom: 15px;">
-
-            <p style="margin-bottom: 8px; color: #64748b;">
-                Portada actual:
-            </p>
-
-            <img
-                src="{% url 'portada_condominio' condominio.pk %}?v={{ condominio.portada.name|urlencode }}"
-                alt="Portada de {{ condominio.nombre }}"
-                style="max-width: 300px; max-height: 180px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d5db;"
-            >
-
-        </div>
-
-    {% endif %}
-
-
+<div class="ec-head">
     <div>
-
-        <label
-            for="portada"
-            style="display: block; margin-bottom: 6px; font-weight: 600;"
-        >
-            {% if condominio.portada %}
-                Cambiar portada
-            {% else %}
-                Agregar portada
-            {% endif %}
-        </label>
-
-        <input
-            type="file"
-            id="portada"
-            name="portada"
-            accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"
-            style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 7px; background: white;"
-        >
-
-        <small style="display: block; margin-top: 6px; color: #64748b;">
-            Si no seleccionas una imagen, se conservará la portada actual.
-        </small>
-
-    </div>
-
-
-    <!-- ============================== ESTADO ============================== -->
-
-    <h3 style="margin-top: 30px;">
-        Estado
-    </h3>
-
-    <label
-        style="display: flex; align-items: center; gap: 8px; font-weight: 600;"
-    >
-
-        <input
-            type="checkbox"
-            name="activo"
-            {% if condominio.activo %}checked{% endif %}
-        >
-
-        Condominio activo
-
-    </label>
-
-
-    <!-- ============================== ERRORES ============================== -->
-
-    {% if errores %}
-
-        <div
-            style="margin-top: 25px; padding: 12px 15px; border-radius: 7px; background: #fee2e2; color: #991b1b;"
-        >
-
-            {% for error in errores %}
-
-                <div style="margin-bottom: 5px;">
-                    {{ error }}
-                </div>
-
-            {% endfor %}
-
-        </div>
-
-    {% endif %}
-
-
-    <!-- ============================== BOTONES ============================== -->
-
-    <div
-        style="margin-top: 30px; display: flex; gap: 10px; flex-wrap: wrap;"
-    >
-
-        <button
-            type="submit"
-            class="button"
-        >
-            Guardar cambios
-        </button>
-
-        <a
-            href="{% url 'condominios_lista' %}"
-            class="button button-secondary"
-        >
-            Cancelar
+        <a class="ec-volver" href="{% url 'condominios_lista' %}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            Condominios y edificios
         </a>
-
+        <h1>{{ condominio.nombre }}
+            <span class="ec-estado-pill {% if condominio.activo %}activo{% else %}inactivo{% endif %}">{% if condominio.activo %}Activo{% else %}Inactivo{% endif %}</span>
+        </h1>
+        <p>{{ condominio.direccion }}{% if condominio.ciudad %} · {{ condominio.ciudad.nombre }}{% endif %}</p>
     </div>
-
-</form>
-
 </div>
 
+{% if errores %}
+<div class="alert alert-danger" role="alert" id="ecErrores" tabindex="-1">
+    <strong class="d-block mb-1">No se guardaron los cambios. Revisa lo siguiente:</strong>
+    <ul class="mb-0 ps-3">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" id="ecForm">
+    {% csrf_token %}
+    <div class="ec-layout">
+        <div>
+            <!-- ============================== INFORMACIÓN GENERAL ============================== -->
+            <section class="ec-seccion">
+                <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V5h9v16M14 9h5v12M8 8h3m-3 4h3m-3 4h3"/></svg>Información general</h2>
+                <p class="ec-desc">Cómo se llama el condominio y dónde está.</p>
+                <div class="row g-3">
+                    <div class="col-md-6 ec-campo">
+                        <label for="nombre">Nombre del condominio</label>
+                        <input type="text" class="form-control" id="nombre" name="nombre" maxlength="150" required
+                               value="{% if datos %}{{ datos.nombre }}{% else %}{{ condominio.nombre }}{% endif %}">
+                    </div>
+                    <div class="col-md-6 ec-campo">
+                        <label for="ciudad">Ciudad</label>
+                        <select class="form-select" id="ciudad" name="ciudad" required>
+                            {% for ciudad in ciudades %}
+                            <option value="{{ ciudad.id }}" {% if datos %}{% if datos.ciudad == ciudad.id|stringformat:"s" %}selected{% endif %}{% elif condominio.ciudad_id == ciudad.id %}selected{% endif %}>{{ ciudad.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 ec-campo">
+                        <label for="direccion">Dirección</label>
+                        <input type="text" class="form-control" id="direccion" name="direccion" maxlength="255" required
+                               value="{% if datos %}{{ datos.direccion }}{% else %}{{ condominio.direccion }}{% endif %}">
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================== EDIFICIOS Y RESIDENTES ============================== -->
+            <section class="ec-seccion">
+                <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16M2 21h20M9 21v-5h6v5M9 8h.01M15 8h.01M9 12h.01M15 12h.01"/></svg>Edificios y residentes</h2>
+                <p class="ec-desc">Pisos, viviendas y unidades de cada edificio se ajustan en «Edificios y unidades».</p>
+                <div class="row g-3">
+                    <div class="col-md-6 ec-campo">
+                        <label for="edificios">Cantidad de edificios</label>
+                        <input type="number" class="form-control" id="edificios" name="edificios" min="1" required inputmode="numeric"
+                               value="{{ datos.edificios|default:cantidad_edificios }}" data-actual="{{ cantidad_edificios }}">
+                        <div class="form-text">Hoy hay {{ cantidad_edificios }} edificio{{ cantidad_edificios|pluralize }}.</div>
+                        <div class="ec-aviso" id="ecAvisoEdificios" aria-live="polite"></div>
+                    </div>
+                    <div class="col-md-6 ec-campo">
+                        <label for="estimado_personas_departamento">Personas por departamento <span class="opcional">(opcional)</span></label>
+                        <input type="number" class="form-control" id="estimado_personas_departamento" name="estimado_personas_departamento" min="1" max="20" inputmode="numeric" placeholder="Ej.: 4"
+                               value="{% if datos %}{{ datos.estimado_personas_departamento }}{% else %}{{ condominio.estimado_personas_departamento|default_if_none:'' }}{% endif %}">
+                        <div class="form-text">Solo es una referencia: se avisa cuando una unidad informa más personas, pero no se bloquea.</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================== INTERÉS POR MORA ============================== -->
+            <section class="ec-seccion">
+                <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5 5 19M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></svg>Interés por mora</h2>
+                <p class="ec-desc">La regla del reglamento de copropiedad que se usará para calcular intereses en las próximas liquidaciones.</p>
+                <div class="ec-opciones" role="radiogroup" aria-label="Modalidad de interés por mora">
+                    <label class="ec-opcion">
+                        <input type="radio" name="modalidad_mora" value="reglamento_tipo" {% if modalidad_mora != 'reglamento_propio' %}checked{% endif %}>
+                        <strong>Reglamento tipo</strong>
+                        <span>Se aplica el 50 % de la tasa de interés corriente publicada por la CMF. No hay que ingresar una tasa.</span>
+                    </label>
+                    <label class="ec-opcion">
+                        <input type="radio" name="modalidad_mora" value="reglamento_propio" {% if modalidad_mora == 'reglamento_propio' %}checked{% endif %}>
+                        <strong>Reglamento propio</strong>
+                        <span>La comunidad fijó su propia tasa anual. No puede superar el 50 % de la tasa corriente CMF.</span>
+                    </label>
+                </div>
+                <div class="ec-mora-propio" id="ecMoraPropio">
+                    <div class="row g-3">
+                        <div class="col-md-4 ec-campo">
+                            <label for="tasa_mora_anual">Tasa anual (%)</label>
+                            <input id="tasa_mora_anual" name="tasa_mora_anual" type="number" min="0.0001" step="0.0001" inputmode="decimal" class="form-control" placeholder="Ej.: 12"
+                                   value="{{ datos.tasa_mora_anual|default:condominio.tasa_mora_anual|default:'' }}">
+                        </div>
+                        <div class="col-md-8 ec-campo">
+                            <label for="fundamento_tasa_mora">Referencia del reglamento</label>
+                            <input id="fundamento_tasa_mora" name="fundamento_tasa_mora" maxlength="180" class="form-control" placeholder="Ej.: artículo 12 del reglamento"
+                                   value="{{ datos.fundamento_tasa_mora|default:condominio.fundamento_tasa_mora }}">
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <aside class="ec-lateral">
+            <!-- ============================== PORTADA ============================== -->
+            <section class="ec-seccion">
+                <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Portada</h2>
+                <p class="ec-desc">Imagen que identifica al condominio.</p>
+                <div class="ec-portada{% if condominio.portada %} con-imagen{% endif %}" id="ecPortada">
+                    {% if condominio.portada %}
+                        <img src="{% url 'portada_condominio' condominio.pk %}?v={{ condominio.portada.name|urlencode }}" alt="Portada actual de {{ condominio.nombre }}">
+                    {% else %}
+                        <span>Sin portada todavía</span>
+                    {% endif %}
+                </div>
+                <div class="ec-archivo">
+                    <input type="file" id="portada" name="portada" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp">
+                    <label for="portada" class="button button-secondary mb-0">{% if condominio.portada %}Cambiar imagen{% else %}Subir imagen{% endif %}</label>
+                    <span class="nombre" id="ecPortadaNombre">{% if condominio.portada %}Se mantiene la actual{% endif %}</span>
+                </div>
+                <div class="form-text mt-2" style="color:#64748b; font-size:13px;">JPG, PNG, GIF, WebP o BMP.</div>
+            </section>
+
+            <!-- ============================== ESTADO ============================== -->
+            <section class="ec-seccion">
+                <div class="ec-switch">
+                    <div>
+                        <h2 class="mb-1">Condominio activo</h2>
+                        <p class="ec-desc mb-0">Desactívalo solo si ya no se administra desde la app.</p>
+                    </div>
+                    <div class="form-check form-switch m-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="activo" name="activo" aria-label="Condominio activo"
+                               {% if datos %}{% if datos.activo %}checked{% endif %}{% elif condominio.activo %}checked{% endif %}>
+                    </div>
+                </div>
+                <div class="ec-inactivo-aviso" id="ecInactivoAviso">Al guardar, el condominio quedará inactivo.</div>
+            </section>
+
+            <!-- ============================== ATAJOS ============================== -->
+            <section class="ec-seccion ec-atajos">
+                <a href="{% url 'edificios_lista' condominio.pk %}">Edificios y unidades <span aria-hidden="true">›</span></a>
+                <a href="{% url 'condominios_lista' %}">Todos los condominios <span aria-hidden="true">›</span></a>
+            </section>
+        </aside>
+    </div>
+
+    <div class="ec-acciones">
+        <span class="ec-cambios" id="ecCambios">Sin cambios</span>
+        <a href="{% url 'condominios_lista' %}" class="button button-secondary">Cancelar</a>
+        <button type="submit" class="button">Guardar cambios</button>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const form = document.getElementById("ecForm");
+
+    // Mora: mostrar los campos de tasa solo con reglamento propio
+    const propio = document.getElementById("ecMoraPropio");
+    const tasa = document.getElementById("tasa_mora_anual");
+    const fundamento = document.getElementById("fundamento_tasa_mora");
+    function actualizarMora() {
+        const usar = form.querySelector('input[name="modalidad_mora"]:checked')?.value === "reglamento_propio";
+        propio.classList.toggle("visible", usar);
+        tasa.required = usar;
+        fundamento.required = usar;
+    }
+    form.querySelectorAll('input[name="modalidad_mora"]').forEach(r => r.addEventListener("change", actualizarMora));
+    actualizarMora();
+
+    // Edificios: avisar qué pasará al guardar
+    const edificios = document.getElementById("edificios");
+    const aviso = document.getElementById("ecAvisoEdificios");
+    const actual = parseInt(edificios.dataset.actual, 10) || 0;
+    function actualizarEdificios() {
+        const nuevo = parseInt(edificios.value, 10);
+        aviso.className = "ec-aviso";
+        aviso.textContent = "";
+        if (!nuevo || nuevo === actual) return;
+        const diff = Math.abs(nuevo - actual);
+        if (nuevo > actual) {
+            aviso.classList.add("mas");
+            aviso.textContent = `Se ${diff === 1 ? "creará 1 edificio nuevo" : `crearán ${diff} edificios nuevos`}, sin unidades.`;
+        } else {
+            aviso.classList.add("menos");
+            aviso.textContent = `Se ${diff === 1 ? "quitará el último edificio" : `quitarán los últimos ${diff} edificios`}. Solo se puede si no tienen unidades.`;
+        }
+    }
+    edificios.addEventListener("input", actualizarEdificios);
+    actualizarEdificios();
+
+    // Portada: vista previa de la imagen elegida
+    const archivo = document.getElementById("portada");
+    const marco = document.getElementById("ecPortada");
+    const nombre = document.getElementById("ecPortadaNombre");
+    archivo.addEventListener("change", () => {
+        const f = archivo.files && archivo.files[0];
+        if (!f) return;
+        nombre.textContent = f.name;
+        const url = URL.createObjectURL(f);
+        marco.classList.add("con-imagen");
+        marco.innerHTML = "";
+        const img = document.createElement("img");
+        img.src = url; img.alt = "Vista previa de la nueva portada";
+        img.onerror = () => { marco.innerHTML = "<span>No se puede mostrar la vista previa de este archivo</span>"; };
+        const etiqueta = document.createElement("span");
+        etiqueta.className = "ec-nueva"; etiqueta.textContent = "Nueva";
+        marco.append(img, etiqueta);
+    });
+
+    // Estado: advertir al desactivar
+    const activo = document.getElementById("activo");
+    const avisoInactivo = document.getElementById("ecInactivoAviso");
+    const estabaActivo = {{ condominio.activo|yesno:"true,false" }};
+    function actualizarEstado() { avisoInactivo.style.display = estabaActivo && !activo.checked ? "block" : "none"; }
+    activo.addEventListener("change", actualizarEstado);
+    actualizarEstado();
+
+    // Cambios sin guardar
+    const indicador = document.getElementById("ecCambios");
+    const inicial = new FormData(form);
+    let enviando = false;
+    function hayCambios() {
+        const ahora = new FormData(form);
+        for (const [k, v] of ahora) {
+            if (v instanceof File) { if (v.size) return true; continue; }
+            if (inicial.get(k) !== v) return true;
+        }
+        for (const k of inicial.keys()) if (!ahora.has(k)) return true;
+        return false;
+    }
+    function actualizarIndicador() {
+        const c = hayCambios();
+        indicador.textContent = c ? "Tienes cambios sin guardar" : "Sin cambios";
+        indicador.classList.toggle("pendientes", c);
+    }
+    form.addEventListener("input", actualizarIndicador);
+    form.addEventListener("change", actualizarIndicador);
+    form.addEventListener("submit", () => { enviando = true; });
+    window.addEventListener("beforeunload", e => { if (!enviando && hayCambios()) { e.preventDefault(); e.returnValue = ""; } });
+
+    document.getElementById("ecErrores")?.focus();
+})();
+</script>
 {% endblock %}
