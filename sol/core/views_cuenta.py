@@ -184,6 +184,12 @@ def avatar_usuario(request, usuario_id):
         usuario.pk == perfil.pk
         or perfil.rol == Usuario.Rol.SUPER
         or (usuario.condominio_id and perfil.puede_acceder_condominio(usuario.condominio_id))
+        or usuario.unidades_propias.filter(
+            edificio__condominio__in=perfil.condominios_asignados()
+        ).exists()
+        or usuario.unidades_arrendadas.filter(
+            edificio__condominio__in=perfil.condominios_asignados()
+        ).exists()
     )
     if not permitido:
         raise Http404

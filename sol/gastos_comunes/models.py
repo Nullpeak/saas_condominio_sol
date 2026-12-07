@@ -192,8 +192,17 @@ class PagoOnline(models.Model):
     pagado = models.DateTimeField(null=True, blank=True)
     codigo_autorizacion = models.CharField(max_length=20, blank=True)
 
+#=========================== NO OLVIDAR AQUI SE EVITA PAGOS DOBLES ==================================================
+
     class Meta:
         ordering = ["-creado", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["liquidacion"],
+                condition=models.Q(estado__in=["creado", "pendiente"]),
+                name="pago_activo_liquidacion_uniq",
+            ),
+        ]
 
     def __str__(self):
         return f"Pago {self.referencia_externa} · {self.get_estado_display()}"

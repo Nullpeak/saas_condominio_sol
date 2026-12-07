@@ -11,7 +11,7 @@
     {% load humanize %}
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <p class="text-muted mb-0">Consulta liquidaciones, cobranza y períodos de cada comunidad.</p>
-        <div class="d-flex flex-wrap gap-2"><a class="button" href="{% url 'gastos_comunes:periodo_nuevo' %}">＋ Crear período</a>{% if puede_configurar_webpay %}<a class="button button-secondary" href="{% url 'gastos_comunes:webpay_cuentas' %}">Configurar Webpay</a>{% endif %}</div>
+        <div class="d-flex flex-wrap gap-2"><a class="button" href="{% url 'gastos_comunes:periodo_nuevo' %}">＋ Crear período</a><a class="button button-secondary" href="{% url 'gastos_comunes:cuentas' %}">Buscar cuenta de unidad</a>{% if puede_configurar_webpay %}<a class="button button-secondary" href="{% url 'gastos_comunes:webpay_cuentas' %}">Configurar Webpay</a>{% endif %}</div>
     </div>
     <section class="row g-3 mb-4" aria-label="Resumen de períodos">
         <div class="col-12 col-sm-4"><article class="card period-summary-card h-100 mb-0"><span class="small text-muted">PERÍODOS REGISTRADOS</span><strong>{{ total_periodos|intcomma }}</strong><span class="small text-muted">En tus condominios</span></article></div>
@@ -98,7 +98,7 @@
                 <td>Gasto común · {{ movimiento.periodo.mes|stringformat:"02d" }}/{{ movimiento.periodo.anio }}<div class="small text-muted">Vence {{ movimiento.vencimiento|date:"d/m/Y" }}</div></td>
                 <td class="text-end"><strong>{{ movimiento.monto|clp }}</strong></td><td class="text-end">{% if movimiento.monto_pagado %}<strong class="text-success">− {{ movimiento.monto_pagado|clp }}</strong>{% else %}—{% endif %}</td>
                 <td class="text-end">{{ movimiento.saldo_pendiente|clp }}</td><td>{% if movimiento.estado == 'vencido' %}<span class="badge text-bg-danger">Vencido</span>{% elif movimiento.estado == 'abono' %}<span class="badge text-bg-warning">Abono · pendiente</span>{% elif movimiento.estado == 'pendiente' %}<span class="badge text-bg-secondary">Pendiente</span>{% else %}<span class="badge text-bg-success">Pagado</span>{% endif %}</td>
-                <td><a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:detalle' movimiento.periodo.id %}?unidad={{ movimiento.unidad.id }}">Ver boleta</a></td>
+                <td><a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:boleta_unidad' movimiento.periodo.id movimiento.unidad.id %}">Ver desglose</a></td>
             </tr>{% empty %}<tr><td colspan="8" class="text-center text-muted py-4">Aún no hay movimientos publicados para esta unidad.</td></tr>{% endfor %}</tbody>
         </table></div>
     </section>

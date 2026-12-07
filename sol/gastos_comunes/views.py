@@ -10,7 +10,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from core.audit import omitir_auditoria_unidades, registrar_resumen_alicuotas
 from core.paginacion import paginar
-from django.db import OperationalError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseServerError, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -44,6 +44,7 @@ from .webpay import WebpayError, actualizar_estado_pago as actualizar_estado_web
 ROLES_GESTION = {Usuario.Rol.SUPER, Usuario.Rol.ADMINISTRADOR, Usuario.Rol.GESTOR}
 logger = logging.getLogger(__name__)
 WEBPAY_CHECKOUT_TIMEOUT = timedelta(minutes=10)
+WEBPAY_SETUP_TIMEOUT = timedelta(minutes=2)
 MESES_NOMBRE = [
     (1, "Enero"), (2, "Febrero"), (3, "Marzo"), (4, "Abril"),
     (5, "Mayo"), (6, "Junio"), (7, "Julio"), (8, "Agosto"),
@@ -180,6 +181,23 @@ def cartola_unidad(request, unidad_id):
     elif usuario.rol != Usuario.Rol.RESIDENTE or usuario.pk not in (unidad.dueno_id, unidad.arrendatario_id):
         return HttpResponseForbidden("No tienes acceso a la cartola de esta unidad.")
 
+    periodo_origen = None
+    periodo_origen_id = request.GET.get("volver_periodo", "").strip()
+    if es_gestion and periodo_origen_id.isdigit():
+        periodo_origen = Periodo.objects.filter(
+            pk=periodo_origen_id,
+            condominio_id=unidad.edificio.condominio_id,
+        ).first()
+    desde_busqueda = es_gestion and request.GET.get("desde_busqueda") == "1"
+    parametros_contexto = request.GET.copy()
+    parametros_contexto.pop("movimientos_page", None)
+    parametros_contexto.pop("intentos_page", None)
+    querystring_contexto = parametros_contexto.urlencode()
+    parametros_busqueda = parametros_contexto.copy()
+    parametros_busqueda.pop("desde_busqueda", None)
+    parametros_busqueda.pop("volver_periodo", None)
+    querystring_busqueda = parametros_busqueda.urlencode()
+
     cartola = movimientos_cartola(unidad)
     movimientos_paginados = paginar(
         request, cartola["movimientos"], por_pagina=20, parametro="movimientos_page"
@@ -206,10 +224,15 @@ def cartola_unidad(request, unidad_id):
     )
     return render(request, "gastos_comunes/cartola_unidad.html", {
         "unidad": unidad,
+        "perfil_actual": usuario,
         "cartola": cartola,
         "saldo": saldo,
         "ultima_liquidacion": ultima_liquidacion,
         "es_gestion": es_gestion,
+        "periodo_origen": periodo_origen,
+        "desde_busqueda": desde_busqueda,
+        "contexto_origen_query": querystring_contexto,
+        "querystring_busqueda": querystring_busqueda,
         "puede_pagar": bool(
             not es_gestion and saldo > 0 and ultima_liquidacion and conexion
         ),
@@ -222,6 +245,196 @@ def cartola_unidad(request, unidad_id):
         "intentos_page_range": pagos_paginados["page_range"],
         "intentos_querystring": pagos_paginados["querystring"],
         "hoy": timezone.localdate(),
+    })
+
+
+@login_required
+def buscar_cuentas_unidad(request):
+    """Permite a gestión encontrar una cuenta directamente, sin abrir período por período."""
+    usuario = perfil(request)
+    if usuario.rol not in ROLES_GESTION:
+        return HttpResponseForbidden("No tienes permiso para buscar cuentas de unidades.")
+
+    condominios = condominios_permitidos(usuario).order_by("nombre")
+    edificios = Edificio.objects.filter(condominio__in=condominios).select_related(
+        "condominio"
+    ).order_by("condominio__nombre", "numero")
+    termino = request.GET.get("q", "").strip()
+    condominio_id = request.GET.get("condominio", "").strip()
+    edificio_id = request.GET.get("edificio", "").strip()
+    buscar = request.GET.get("buscar") == "1"
+
+    unidades = Unidad.objects.filter(
+        edificio__condominio__in=condominios,
+    ).select_related("edificio__condominio", "dueno", "arrendatario")
+    if condominio_id.isdigit():
+        unidades = unidades.filter(edificio__condominio_id=condominio_id)
+    else:
+        condominio_id = ""
+    error_filtros = ""
+    if edificio_id.isdigit():
+        edificio_seleccionado = edificios.filter(pk=edificio_id).first()
+        if not edificio_seleccionado:
+            unidades = unidades.none()
+            error_filtros = "El edificio seleccionado no pertenece a tus condominios disponibles."
+        elif condominio_id and edificio_seleccionado.condominio_id != int(condominio_id):
+            unidades = unidades.none()
+            error_filtros = "El edificio seleccionado no pertenece al condominio elegido."
+        else:
+            unidades = unidades.filter(edificio_id=edificio_id)
+    else:
+        edificio_id = ""
+
+    error_busqueda = ""
+    if termino:
+        if len(termino) < 2:
+            error_busqueda = "Escribe al menos 2 caracteres para buscar por residente, RUT o unidad."
+            buscar = False
+        else:
+            for palabra in termino.split():
+                unidades = unidades.filter(
+                    Q(numero_unidad__icontains=palabra)
+                    | Q(edificio__nombre__icontains=palabra)
+                    | Q(edificio__condominio__nombre__icontains=palabra)
+                    | Q(dueno__nombre__icontains=palabra)
+                    | Q(dueno__nombre2__icontains=palabra)
+                    | Q(dueno__apellido__icontains=palabra)
+                    | Q(dueno__apellido2__icontains=palabra)
+                    | Q(dueno__rut__icontains=palabra)
+                    | Q(dueno__email__icontains=palabra)
+                    | Q(arrendatario__nombre__icontains=palabra)
+                    | Q(arrendatario__nombre2__icontains=palabra)
+                    | Q(arrendatario__apellido__icontains=palabra)
+                    | Q(arrendatario__apellido2__icontains=palabra)
+                    | Q(arrendatario__rut__icontains=palabra)
+                    | Q(arrendatario__email__icontains=palabra)
+                )
+            unidades = unidades.distinct()
+
+    cuentas = []
+    page_obj = None
+    page_range = []
+    querystring = ""
+    if buscar:
+        pagina = paginar(
+            request,
+            unidades.order_by(
+                "edificio__condominio__nombre", "edificio__numero", "numero_unidad"
+            ),
+            por_pagina=20,
+        )
+        page_obj = pagina["page_obj"]
+        page_range = pagina["page_range"]
+        querystring = pagina["querystring"]
+        saldos_por_condominio = {}
+        ultimo_periodo_por_condominio = {}
+        for unidad in page_obj.object_list:
+            condominio = unidad.edificio.condominio
+            if condominio.pk not in ultimo_periodo_por_condominio:
+                ultimo = Periodo.objects.filter(
+                    condominio=condominio,
+                    estado=Periodo.Estado.PUBLICADO,
+                ).order_by("-anio", "-mes").first()
+                ultimo_periodo_por_condominio[condominio.pk] = ultimo
+                saldos_por_condominio[condominio.pk] = (
+                    saldos_acumulados(condominio, ultimo) if ultimo else {}
+                )
+            cuentas.append({
+                "unidad": unidad,
+                "saldo": saldos_por_condominio[condominio.pk].get(
+                    unidad.pk, Decimal("0")
+                ),
+                "ultimo_periodo": ultimo_periodo_por_condominio[condominio.pk],
+            })
+
+    return render(request, "gastos_comunes/cuentas_unidad.html", {
+        "condominios_filtro": condominios,
+        "edificios_filtro": edificios,
+        "filtro_q": termino,
+        "filtro_condominio": condominio_id,
+        "filtro_edificio": edificio_id,
+        "buscar": buscar,
+        "error_busqueda": error_busqueda,
+        "error_filtros": error_filtros,
+        "cuentas": cuentas,
+        "page_obj": page_obj,
+        "page_range": page_range,
+        "querystring": querystring,
+    })
+
+
+@login_required
+def boleta_unidad(request, periodo_id, unidad_id):
+    """Desglose individual de una liquidación, accesible desde administración o residente."""
+    usuario = perfil(request)
+    liquidacion = get_object_or_404(
+        Liquidacion.objects.select_related(
+            "periodo__condominio", "unidad__edificio__condominio"
+        ).prefetch_related("detalles"),
+        periodo_id=periodo_id,
+        unidad_id=unidad_id,
+        periodo__estado=Periodo.Estado.PUBLICADO,
+    )
+    unidad = liquidacion.unidad
+    es_gestion = usuario.rol in ROLES_GESTION
+    if es_gestion:
+        if not usuario.puede_acceder_condominio(unidad.edificio.condominio_id):
+            return HttpResponseForbidden("No tienes acceso a esta liquidación.")
+    elif usuario.rol != Usuario.Rol.RESIDENTE or usuario.pk not in (
+        unidad.dueno_id, unidad.arrendatario_id,
+    ):
+        return HttpResponseForbidden("No tienes acceso a esta liquidación.")
+
+    movimiento = next(
+        (fila for fila in movimientos_cartola(unidad)["movimientos"]
+         if fila["liquidacion"].pk == liquidacion.pk),
+        None,
+    )
+    liquidacion.tiene_ajuste_redondeo = any(
+        detalle.categoria == "redondeo" for detalle in liquidacion.detalles.all()
+    )
+    liquidacion.abonos_aplicados = movimiento["abonos"] if movimiento else []
+    ultimo_periodo = Periodo.objects.filter(
+        condominio=liquidacion.periodo.condominio,
+        estado=Periodo.Estado.PUBLICADO,
+    ).order_by("-anio", "-mes").first()
+    saldos = saldos_acumulados(liquidacion.periodo.condominio, ultimo_periodo)
+    liquidacion.saldo_actual = saldos.get(unidad.pk, Decimal("0"))
+    moras = resumen_mora(liquidacion.periodo.condominio)
+    mora = moras.get(unidad.pk, {})
+    liquidacion.en_mora = liquidacion.saldo_actual > 0 and (
+        mora.get("principal_vencido", Decimal("0")) > 0
+        or mora.get("interes_devengado", Decimal("0")) > 0
+    )
+    conexion = WebpayConexion.objects.filter(
+        condominio=liquidacion.periodo.condominio
+    ).first()
+    pagos_online = PagoOnline.objects.filter(
+        liquidacion=liquidacion, usuario=usuario,
+    ).order_by("-creado")[:10] if not es_gestion else []
+    origen_periodo_id = request.GET.get("volver_periodo", "").strip()
+    origen_periodo = None
+    if es_gestion and origen_periodo_id.isdigit():
+        origen_periodo = Periodo.objects.filter(
+            pk=origen_periodo_id,
+            condominio_id=unidad.edificio.condominio_id,
+        ).first()
+    parametros_origen = request.GET.copy()
+    querystring_origen = parametros_origen.urlencode()
+
+    return render(request, "gastos_comunes/residente_detalle.html", {
+        "periodo": liquidacion.periodo,
+        "liquidaciones": [liquidacion],
+        "unidad_seleccionada": unidad,
+        "es_gestion": es_gestion,
+        "origen_periodo": origen_periodo,
+        "desde_busqueda": request.GET.get("desde_busqueda") == "1" and es_gestion,
+        "querystring_origen": querystring_origen,
+        "es_ultimo_periodo": liquidacion.periodo == ultimo_periodo,
+        "webpay_modo_prueba": conexion.modo_prueba if conexion else True,
+        "puede_pagar_en_linea": bool(not es_gestion and conexion),
+        "pagos_online_configurados": conexion is not None,
+        "pagos_online": pagos_online,
     })
 
 
@@ -770,11 +983,14 @@ def iniciar_pago_online(request, liquidacion_id):
                 else:
                     if intento_abierto.monto != monto:
                         messages.error(request, "Ya hay un pago en línea pendiente para esta unidad. Espera su resultado antes de iniciar otro.")
-                        return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
-                    return render(request, "gastos_comunes/webpay_redirect.html", {
-                        "url_webpay": intento_abierto.url_pago,
-                        "token_webpay": intento_abierto.token_webpay,
-                    })
+                        return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
+                    messages.info(
+                        request,
+                        "Ya hay un formulario de Webpay abierto para esta unidad. "
+                        "Continúa en la pestaña original; no abras otro para el mismo pago. "
+                        "Si cerraste esa pestaña, espera hasta 10 minutos desde que comenzó el intento y vuelve a consultar.",
+                    )
+                    return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
             else:
                 # Estados no concluyentes no autorizan un segundo cobro.
                 messages.error(
@@ -787,17 +1003,67 @@ def iniciar_pago_online(request, liquidacion_id):
         if intento_abierto:
             if intento_abierto.monto != monto:
                 messages.error(request, "Ya hay un pago en línea pendiente para esta unidad. Revisa su estado antes de iniciar otro.")
-                return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+                return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
             if intento_abierto.url_pago and intento_abierto.token_webpay:
-                return render(request, "gastos_comunes/webpay_redirect.html", {
-                    "url_webpay": intento_abierto.url_pago,
-                    "token_webpay": intento_abierto.token_webpay,
-                })
-            pago = intento_abierto
-        else:
-            pago = PagoOnline.objects.create(liquidacion=liquidacion, usuario=usuario, monto=monto, proveedor=PagoOnline.Proveedor.WEBPAY)
+                messages.info(
+                    request,
+                    "Ya hay un formulario de Webpay abierto para esta unidad. "
+                    "Continúa en la pestaña original; no abras otro para el mismo pago.",
+                )
+                return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
+            transcurrido = timezone.now() - intento_abierto.creado
+            if transcurrido < WEBPAY_SETUP_TIMEOUT:
+                messages.info(
+                    request,
+                    "Estamos preparando el intento de pago. Espera un momento y consulta su estado antes de volver a intentarlo.",
+                )
+                return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+            intento_abierto.estado = PagoOnline.Estado.CANCELADO
+            intento_abierto.detalle_estado = "webpay_setup_timeout"
+            intento_abierto.save(update_fields=["estado", "detalle_estado", "actualizado"])
+            intento_abierto = None
+
+    if not intento_abierto:
+        # Bloquea la liquidación mientras se crea la reserva local del intento.
+        # Así, dos POST casi simultáneos no pueden iniciar dos sesiones Webpay.
+        try:
+            with transaction.atomic():
+                Liquidacion.objects.select_for_update().get(pk=liquidacion.pk)
+                intento_concurrente = PagoOnline.objects.filter(
+                    liquidacion=liquidacion,
+                    estado__in=[PagoOnline.Estado.CREADO, PagoOnline.Estado.PENDIENTE],
+                ).order_by("-creado").first()
+                if intento_concurrente:
+                    if intento_concurrente.usuario_id == usuario.pk:
+                        messages.info(
+                            request,
+                            "Ya se está procesando un intento para esta unidad. Revisa su estado antes de volver a pagar.",
+                        )
+                        return redirect("gastos_comunes:pago_resultado", pago_id=intento_concurrente.referencia_externa)
+                    messages.info(request, "Ya hay un intento abierto para esta unidad. Espera su resultado antes de iniciar otro.")
+                    return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+                pago = PagoOnline.objects.create(
+                    liquidacion=liquidacion,
+                    usuario=usuario,
+                    monto=monto,
+                    proveedor=PagoOnline.Proveedor.WEBPAY,
+                )
+        except IntegrityError:
+            # La restricción única es la última barrera cuando dos solicitudes
+            # llegan a la vez, incluso en motores que no bloquean filas.
+            intento_concurrente = PagoOnline.objects.filter(
+                liquidacion=liquidacion,
+                estado__in=[PagoOnline.Estado.CREADO, PagoOnline.Estado.PENDIENTE],
+            ).order_by("-creado").first()
+            if not intento_concurrente:
+                raise
+            if intento_concurrente.usuario_id == usuario.pk:
+                messages.info(request, "Ya se está procesando un intento para esta unidad. Revisa su estado antes de volver a pagar.")
+                return redirect("gastos_comunes:pago_resultado", pago_id=intento_concurrente.referencia_externa)
+            messages.info(request, "Ya hay un intento abierto para esta unidad. Espera su resultado antes de iniciar otro.")
+            return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
     else:
-        pago = PagoOnline.objects.create(liquidacion=liquidacion, usuario=usuario, monto=monto, proveedor=PagoOnline.Proveedor.WEBPAY)
+        pago = intento_abierto
 
     sitio_url = getattr(settings, "SITIO_URL", "")
     if conexion.modo_prueba and not sitio_url.startswith("https://"):
@@ -849,6 +1115,23 @@ def resultado_pago_online(request, pago_id):
                     estado = confirmar_webpay(conexion, pago.token_webpay)
                     registrar_diagnostico_webpay(pago, estado)
                 pago = actualizar_estado_webpay(pago, estado)
+                if (
+                    estado.get("status") == "INITIALIZED"
+                    and pago.estado == PagoOnline.Estado.PENDIENTE
+                    and timezone.now() - pago.creado >= WEBPAY_CHECKOUT_TIMEOUT
+                ):
+                    pago.estado = PagoOnline.Estado.CANCELADO
+                    pago.detalle_estado = "webpay_checkout_expired"
+                    pago.save(update_fields=["estado", "detalle_estado", "actualizado"])
+                    messages.info(
+                        request,
+                        "Webpay confirmó que el formulario venció sin completarse. Ya puedes volver a intentar el pago.",
+                    )
+                elif estado.get("status") == "INITIALIZED":
+                    messages.info(
+                        request,
+                        "Webpay todavía mantiene activo este intento. Si el formulario sigue abierto, termínalo en esa pestaña; no abras otro pago en paralelo.",
+                    )
             else:
                 logger.error(
                     "No hay configuración Webpay para consultar el pago %s.",

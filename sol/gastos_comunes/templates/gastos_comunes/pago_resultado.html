@@ -54,8 +54,14 @@
 
     <nav class="payment-result-actions" aria-label="Acciones del pago">
         <a class="button" href="{% url 'gastos_comunes:cartola_unidad' pago.liquidacion.unidad_id %}">Ver cartola de la unidad</a>
-        <a class="button button-secondary" href="{% url 'gastos_comunes:detalle' pago.liquidacion.periodo_id %}?unidad={{ pago.liquidacion.unidad_id }}">Ver desglose de esta unidad</a>
+        <a class="button button-secondary" href="{% url 'gastos_comunes:boleta_unidad' pago.liquidacion.periodo_id pago.liquidacion.unidad_id %}">Ver desglose de esta unidad</a>
         {% if pago.estado != "aprobado" and pago.estado != "rechazado" and pago.estado != "cancelado" %}<a class="button button-secondary" href="{% url 'gastos_comunes:pago_resultado' pago.referencia_externa %}">Actualizar estado</a>{% endif %}
+        {% if pago.estado == "rechazado" or pago.estado == "cancelado" %}
+        <form method="post" action="{% url 'gastos_comunes:pago_iniciar' pago.liquidacion_id %}">
+            {% csrf_token %}
+            <button class="button" type="submit">Volver a intentar pago</button>
+        </form>
+        {% endif %}
         <a class="button button-secondary payment-back-link" href="{% url 'gastos_comunes:lista' %}">Volver a gastos comunes</a>
     </nav>
 </main>

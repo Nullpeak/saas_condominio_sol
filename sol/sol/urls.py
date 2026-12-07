@@ -190,6 +190,11 @@ urlpatterns = [
         unidad_editar,
         name="unidad_editar"
     ),
+    path(
+        "unidades/<int:unidad_id>/buscar-residentes/",
+        unidad_residentes_buscar,
+        name="unidad_residentes_buscar"
+    ),
     path("unidades/<int:unidad_id>/cambiar-estado/", unidad_cambiar_estado, name="unidad_cambiar_estado"),
 
 

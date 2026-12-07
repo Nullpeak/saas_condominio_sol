@@ -4,16 +4,31 @@
 {% block title %}Cartola de unidad | Gastos comunes{% endblock %}
 {% block page_title %}Cartola de unidad{% endblock %}
 {% block content %}
-<header class="page-intro">
-    <span class="text-primary fw-semibold small">ESTADO DE CUENTA</span>
-    <h1>{{ unidad.edificio.condominio.nombre }} · {{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}</h1>
-    {% if es_gestion %}<p>Cuenta de cargos y pagos de esta unidad.</p>
-    <p class="small text-muted">Propietario: {{ unidad.dueno|default:"Sin asignar" }} · Arrendatario: {{ unidad.arrendatario|default:"Sin asignar" }}</p>
-    {% else %}<p>Revisa cada liquidación, los pagos aplicados y el saldo pendiente de la unidad.</p>{% endif %}
+<header class="account-page-heading">
+    <div class="account-heading-title">
+        <span class="text-primary fw-semibold small">ESTADO DE CUENTA</span>
+        <h1>{{ unidad.edificio.condominio.nombre }} · {{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}</h1>
+        {% if es_gestion %}<p>Cuenta de cargos y pagos de esta unidad.</p>{% else %}<p>Revisa cada liquidación, los pagos aplicados y el saldo pendiente de la unidad.</p>{% endif %}
+    </div>
+    <div class="account-resident-profiles" aria-label="Datos del residente">
+        {% if es_gestion %}
+            {% if unidad.dueno %}<article class="account-resident-profile">
+                {% if unidad.dueno.avatar %}<img class="account-resident-avatar" src="{% url 'avatar_usuario' unidad.dueno.id %}?v={{ unidad.dueno.avatar.name|urlencode }}" alt="Foto de {{ unidad.dueno }}">{% else %}<span class="account-resident-avatar account-resident-avatar-fallback" aria-hidden="true">{{ unidad.dueno.nombre|slice:":1" }}{{ unidad.dueno.apellido|slice:":1" }}</span>{% endif %}
+                <div class="account-resident-data"><span class="account-resident-role">Propietario</span><strong>{{ unidad.dueno }}</strong><span>RUT: {{ unidad.dueno.rut|default:"No informado" }}</span><a href="mailto:{{ unidad.dueno.email }}">{{ unidad.dueno.email }}</a><span>Teléfono: {{ unidad.dueno.telefono|default:"No informado" }}</span></div>
+            </article>{% endif %}
+            {% if unidad.arrendatario %}<article class="account-resident-profile">
+                {% if unidad.arrendatario.avatar %}<img class="account-resident-avatar" src="{% url 'avatar_usuario' unidad.arrendatario.id %}?v={{ unidad.arrendatario.avatar.name|urlencode }}" alt="Foto de {{ unidad.arrendatario }}">{% else %}<span class="account-resident-avatar account-resident-avatar-fallback" aria-hidden="true">{{ unidad.arrendatario.nombre|slice:":1" }}{{ unidad.arrendatario.apellido|slice:":1" }}</span>{% endif %}
+                <div class="account-resident-data"><span class="account-resident-role">Arrendatario</span><strong>{{ unidad.arrendatario }}</strong><span>RUT: {{ unidad.arrendatario.rut|default:"No informado" }}</span><a href="mailto:{{ unidad.arrendatario.email }}">{{ unidad.arrendatario.email }}</a><span>Teléfono: {{ unidad.arrendatario.telefono|default:"No informado" }}</span></div>
+            </article>{% endif %}
+            {% if not unidad.dueno and not unidad.arrendatario %}<div class="account-no-resident">Esta unidad no tiene residentes asignados.</div>{% endif %}
+        {% else %}<article class="account-resident-profile account-current-resident">
+            {% if perfil_actual.avatar %}<img class="account-resident-avatar" src="{% url 'avatar_usuario' perfil_actual.id %}?v={{ perfil_actual.avatar.name|urlencode }}" alt="Tu foto de perfil">{% else %}<span class="account-resident-avatar account-resident-avatar-fallback" aria-hidden="true">{{ perfil_actual.nombre|slice:":1" }}{{ perfil_actual.apellido|slice:":1" }}</span>{% endif %}
+            <div class="account-resident-data"><span class="account-resident-role">Tu perfil</span><strong>{{ perfil_actual }}</strong><span>RUT: {{ perfil_actual.rut|default:"No informado" }}</span><span>{{ perfil_actual.email }}</span><span>Teléfono: {{ perfil_actual.telefono|default:"No informado" }}</span></div>
+        </article>{% endif %}
+    </div>
 </header>
 <div class="quick-links mt-0">
-    <a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">Volver a gastos comunes</a>
-    {% if es_gestion and ultima_liquidacion %}<a class="button button-secondary" href="{% url 'gastos_comunes:detalle' ultima_liquidacion.periodo.id %}">Abrir período actual</a>{% endif %}
+    {% if es_gestion %}{% if periodo_origen %}<a class="button button-secondary" href="{% url 'gastos_comunes:detalle' periodo_origen.id %}">← Volver al período {{ periodo_origen.mes|stringformat:"02d" }}/{{ periodo_origen.anio }}</a>{% elif desde_busqueda %}<a class="button button-secondary" href="{% url 'gastos_comunes:cuentas' %}{% if querystring_busqueda %}?{{ querystring_busqueda }}{% endif %}">← Volver a resultados</a>{% else %}<a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">← Volver a períodos</a>{% endif %}{% if ultima_liquidacion and not periodo_origen %}<a class="button button-secondary" href="{% url 'gastos_comunes:detalle' ultima_liquidacion.periodo.id %}">Abrir período actual</a>{% endif %}{% else %}<a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">Volver a mis gastos comunes</a>{% endif %}
 </div>
 
 <section class="row g-3 mb-3" aria-label="Resumen de la cuenta">
@@ -43,7 +58,7 @@
                 <td><strong>Gasto común · {{ movimiento.periodo.mes|stringformat:"02d" }}/{{ movimiento.periodo.anio }}</strong><div class="small text-muted">Vence {{ movimiento.vencimiento|date:"d/m/Y" }}</div></td>
                 <td class="text-end">{{ movimiento.monto|clp }}</td><td class="text-end">{% if movimiento.monto_pagado %}<strong class="text-success">− {{ movimiento.monto_pagado|clp }}</strong>{% else %}—{% endif %}</td><td class="text-end">{{ movimiento.saldo_pendiente|clp }}</td>
                 <td>{% if movimiento.estado == "vencido" %}<span class="badge text-bg-danger">Vencido</span>{% elif movimiento.estado == "abono" %}<span class="badge text-bg-warning">Abono · pendiente</span>{% elif movimiento.estado == "pendiente" %}<span class="badge text-bg-secondary">Pendiente</span>{% else %}<span class="badge text-bg-success">Pagado</span>{% endif %}</td>
-                <td><a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:detalle' movimiento.periodo.id %}?unidad={{ unidad.id }}">Ver boleta</a></td>
+                <td><a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:boleta_unidad' movimiento.periodo.id unidad.id %}{% if contexto_origen_query %}?{{ contexto_origen_query }}{% endif %}">Ver desglose</a></td>
             </tr>
         {% empty %}<tr><td colspan="7" class="text-center text-muted py-4">Todavía no hay cargos publicados ni pagos registrados para esta unidad.</td></tr>{% endfor %}
         </tbody>
@@ -59,4 +74,21 @@
     {% include "core/_paginacion.html" with page_obj=intentos_page_obj page_range=intentos_page_range querystring=intentos_querystring %}
 </section>
 {% endif %}
+<style>
+    .account-page-heading { display:grid; grid-template-columns:minmax(280px,1fr) minmax(380px,1.15fr); gap:1.25rem; align-items:center; margin-bottom:1.25rem; }
+    .account-heading-title h1 { margin:.25rem 0 .45rem; color:#17384e; font-size:clamp(1.55rem,2.2vw,2.1rem); font-weight:750; line-height:1.2; }
+    .account-heading-title p { color:#65788b; margin:0; }
+    .account-resident-profiles { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:.8rem; }
+    .account-resident-profile { display:flex; align-items:center; gap:.85rem; min-width:min(100%,320px); max-width:440px; flex:1 1 320px; padding:.9rem 1rem; border:1px solid #dbe5ed; border-radius:1rem; background:#fff; box-shadow:0 5px 18px rgba(25,55,75,.06); }
+    .account-resident-avatar { width:76px; height:76px; flex:0 0 76px; object-fit:cover; border-radius:50%; border:3px solid #e7f2ef; background:#e7f2ef; }
+    .account-resident-avatar-fallback { display:flex; align-items:center; justify-content:center; color:#087b68; font-size:1.45rem; font-weight:750; }
+    .account-resident-data { min-width:0; display:flex; flex-direction:column; gap:.13rem; color:#647486; font-size:.84rem; overflow-wrap:anywhere; }
+    .account-resident-data strong { color:#17384e; font-size:1.15rem; line-height:1.2; }
+    .account-resident-data a { color:#087b68; text-decoration:none; }
+    .account-resident-data a:hover { text-decoration:underline; }
+    .account-resident-role { color:#087b68; font-size:.72rem; font-weight:750; letter-spacing:.07em; text-transform:uppercase; }
+    .account-no-resident { padding:1rem 1.2rem; border:1px dashed #bdcbd7; border-radius:1rem; background:#fff; color:#65788b; font-weight:600; }
+    @media (max-width:900px) { .account-page-heading { grid-template-columns:1fr; } .account-resident-profiles { justify-content:flex-start; } }
+    @media (max-width:520px) { .account-resident-profile { min-width:100%; padding:.75rem; } .account-resident-avatar { width:62px; height:62px; flex-basis:62px; } .account-resident-data strong { font-size:1.02rem; } }
+</style>
 {% endblock %}

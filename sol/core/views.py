@@ -19,6 +19,7 @@ from django.db import transaction
 from django.db.models import Count, OuterRef, Prefetch, Q, Subquery, Sum
 from django.core.exceptions import ValidationError
 from django.http import HttpResponseForbidden, JsonResponse
+from django.views.decorators.http import require_GET
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from launch.guards import setup_disponible
@@ -2104,13 +2105,11 @@ def unidad_editar(request, unidad_id):
         if not usuario_actual.puede_acceder_condominio(condominio.id):
             return redirect("condominios_lista")
 
-    usuarios = Usuario.objects.filter(
-        condominio=condominio,
-        activo=True,
-        rol=Usuario.Rol.RESIDENTE
-    ).order_by(
-        "apellido",
-        "nombre"
+    condominios_visibles = usuario_actual.condominios_asignados().filter(activo=True)
+    residentes_visibles = (
+        Q(condominio__in=condominios_visibles)
+        | Q(unidades_propias__edificio__condominio__in=condominios_visibles)
+        | Q(unidades_arrendadas__edificio__condominio__in=condominios_visibles)
     )
 
     if request.method == "POST":
@@ -2131,12 +2130,12 @@ def unidad_editar(request, unidad_id):
         if dueno_id:
 
             try:
-                dueno = Usuario.objects.get(
+                dueno = Usuario.objects.filter(
+                    residentes_visibles,
                     id=int(dueno_id),
-                    condominio=condominio,
                     activo=True,
                     rol=Usuario.Rol.RESIDENTE
-                )
+                ).distinct().get()
 
             except (
                 Usuario.DoesNotExist,
@@ -2149,12 +2148,12 @@ def unidad_editar(request, unidad_id):
         if arrendatario_id:
 
             try:
-                arrendatario = Usuario.objects.get(
+                arrendatario = Usuario.objects.filter(
+                    residentes_visibles,
                     id=int(arrendatario_id),
-                    condominio=condominio,
                     activo=True,
                     rol=Usuario.Rol.RESIDENTE
-                )
+                ).distinct().get()
 
             except (
                 Usuario.DoesNotExist,
@@ -2183,7 +2182,6 @@ def unidad_editar(request, unidad_id):
             {
                 "usuario_actual": usuario_actual,
                 "unidad": unidad,
-                "usuarios": usuarios,
                 "errores": errores,
             }
         )
@@ -2194,9 +2192,64 @@ def unidad_editar(request, unidad_id):
         {
             "usuario_actual": usuario_actual,
             "unidad": unidad,
-            "usuarios": usuarios,
         }
     )
+
+
+@login_required
+@require_GET
+def unidad_residentes_buscar(request, unidad_id):
+    """Busca residentes disponibles para asignar como dueño o arrendatario."""
+    usuario_actual = obtener_usuario(request)
+    if not puede_gestionar_condominio(usuario_actual):
+        return JsonResponse({"resultados": []}, status=403)
+
+    unidad = get_object_or_404(
+        Unidad.objects.select_related("edificio__condominio"), pk=unidad_id
+    )
+    condominio = unidad.edificio.condominio
+    if not usuario_actual.puede_acceder_condominio(condominio.pk):
+        return JsonResponse({"resultados": []}, status=403)
+
+    consulta = request.GET.get("q", "").strip()
+    if len(consulta) < 2:
+        return JsonResponse({"resultados": []})
+
+    condominios_visibles = usuario_actual.condominios_asignados().filter(activo=True)
+    relacionados = (
+        Q(condominio__in=condominios_visibles)
+        | Q(unidades_propias__edificio__condominio__in=condominios_visibles)
+        | Q(unidades_arrendadas__edificio__condominio__in=condominios_visibles)
+    )
+    residentes = Usuario.objects.filter(
+        relacionados, activo=True, rol=Usuario.Rol.RESIDENTE
+    )
+    campos = (
+        "nombre", "nombre2", "apellido", "apellido2", "rut", "email"
+    )
+    for termino in consulta.split():
+        coincidencia = Q()
+        for campo in campos:
+            coincidencia |= Q(**{f"{campo}__icontains": termino})
+        residentes = residentes.filter(coincidencia)
+
+    resultados = []
+    for residente in residentes.select_related("condominio").distinct().order_by(
+        "apellido", "apellido2", "nombre", "id"
+    )[:20]:
+        nombre = " ".join(
+            parte for parte in (
+                residente.nombre, residente.nombre2,
+                residente.apellido, residente.apellido2,
+            ) if parte
+        )
+        resultados.append({
+            "id": residente.pk,
+            "nombre": nombre,
+            "rut": residente.rut or "Sin RUT",
+            "condominio": residente.condominio.nombre if residente.condominio_id else "",
+        })
+    return JsonResponse({"resultados": resultados})
 
 
 # ============================== ÁREAS COMUNES ==============================

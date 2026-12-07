@@ -19,7 +19,7 @@ Editar unidad
     </h2>
 
     <p style="color: #64748b; margin-top: 6px;">
-        Modifica el propietario y arrendatario de esta unidad.
+        Modifica el propietario y arrendatario de esta unidad. Puedes asignar la misma persona a varias unidades.
     </p>
 
     <p style="margin-top: 12px;">
@@ -80,7 +80,7 @@ Editar unidad
 
         <div style="margin-bottom: 20px;">
 
-            <label for="dueno_id">
+            <label for="dueno_busqueda">
                 <strong>
                     Propietario
                 </strong>
@@ -88,38 +88,21 @@ Editar unidad
 
             <br>
 
-            <select
-                id="dueno_id"
-                name="dueno_id"
-                style="
-                    width: 100%;
-                    max-width: 500px;
-                    padding: 10px;
-                    margin-top: 6px;
-                "
+            <input type="hidden" id="dueno_id" name="dueno_id" value="{{ unidad.dueno_id|default:'' }}">
+            <input
+                type="search"
+                id="dueno_busqueda"
+                autocomplete="off"
+                placeholder="Buscar por nombre, RUT o correo"
+                value="{% if unidad.dueno %}{{ unidad.dueno.nombre }} {{ unidad.dueno.nombre2 }} {{ unidad.dueno.apellido }} {{ unidad.dueno.apellido2 }} · {{ unidad.dueno.rut|default:'Sin RUT' }}{% endif %}"
+                style="width:100%; max-width:500px; padding:10px; margin-top:6px;"
+                aria-label="Buscar propietario por nombre, RUT o correo"
             >
-
-                <option value="">
-                    Sin propietario
-                </option>
-
-                {% for usuario in usuarios %}
-
-                    <option
-                        value="{{ usuario.id }}"
-                        {% if unidad.dueno_id == usuario.id %}
-                            selected
-                        {% endif %}
-                    >
-                        {{ usuario.nombre }}
-                        {{ usuario.nombre2 }}
-                        {{ usuario.apellido }}
-                        {{ usuario.apellido2 }}
-                    </option>
-
-                {% endfor %}
-
-            </select>
+            <div id="dueno_resultados" role="listbox" style="display:none; width:100%; max-width:500px; max-height:220px; overflow:auto; border:1px solid #d1d5db; border-radius:7px; background:white;"></div>
+            <div style="display:flex; gap:12px; align-items:center; margin-top:6px;">
+                <small id="dueno_seleccionado" style="color:#64748b;">{% if unidad.dueno %}Seleccionado: {{ unidad.dueno.nombre }} {{ unidad.dueno.nombre2 }} {{ unidad.dueno.apellido }} {{ unidad.dueno.apellido2 }} · {{ unidad.dueno.rut|default:'Sin RUT' }}{% else %}Sin propietario asignado{% endif %}</small>
+                <button type="button" id="dueno_limpiar" class="button button-secondary" style="padding:5px 10px;">Quitar</button>
+            </div>
 
             <label style="display:flex; align-items:center; gap:8px; margin-top:10px;">
                 <input type="checkbox" id="propietario_vive" name="propietario_vive" {% if unidad.propietario_vive %}checked{% endif %}>
@@ -133,7 +116,7 @@ Editar unidad
 
         <div style="margin-bottom: 20px;">
 
-            <label for="arrendatario_id">
+            <label for="arrendatario_busqueda">
                 <strong>
                     Arrendatario
                 </strong>
@@ -141,38 +124,21 @@ Editar unidad
 
             <br>
 
-            <select
-                id="arrendatario_id"
-                name="arrendatario_id"
-                style="
-                    width: 100%;
-                    max-width: 500px;
-                    padding: 10px;
-                    margin-top: 6px;
-                "
+            <input type="hidden" id="arrendatario_id" name="arrendatario_id" value="{{ unidad.arrendatario_id|default:'' }}">
+            <input
+                type="search"
+                id="arrendatario_busqueda"
+                autocomplete="off"
+                placeholder="Buscar por nombre, RUT o correo"
+                value="{% if unidad.arrendatario %}{{ unidad.arrendatario.nombre }} {{ unidad.arrendatario.nombre2 }} {{ unidad.arrendatario.apellido }} {{ unidad.arrendatario.apellido2 }} · {{ unidad.arrendatario.rut|default:'Sin RUT' }}{% endif %}"
+                style="width:100%; max-width:500px; padding:10px; margin-top:6px;"
+                aria-label="Buscar arrendatario por nombre, RUT o correo"
             >
-
-                <option value="">
-                    Sin arrendatario
-                </option>
-
-                {% for usuario in usuarios %}
-
-                    <option
-                        value="{{ usuario.id }}"
-                        {% if unidad.arrendatario_id == usuario.id %}
-                            selected
-                        {% endif %}
-                    >
-                        {{ usuario.nombre }}
-                        {{ usuario.nombre2 }}
-                        {{ usuario.apellido }}
-                        {{ usuario.apellido2 }}
-                    </option>
-
-                {% endfor %}
-
-            </select>
+            <div id="arrendatario_resultados" role="listbox" style="display:none; width:100%; max-width:500px; max-height:220px; overflow:auto; border:1px solid #d1d5db; border-radius:7px; background:white;"></div>
+            <div style="display:flex; gap:12px; align-items:center; margin-top:6px;">
+                <small id="arrendatario_seleccionado" style="color:#64748b;">{% if unidad.arrendatario %}Seleccionado: {{ unidad.arrendatario.nombre }} {{ unidad.arrendatario.nombre2 }} {{ unidad.arrendatario.apellido }} {{ unidad.arrendatario.apellido2 }} · {{ unidad.arrendatario.rut|default:'Sin RUT' }}{% else %}Sin arrendatario asignado{% endif %}</small>
+                <button type="button" id="arrendatario_limpiar" class="button button-secondary" style="padding:5px 10px;">Quitar</button>
+            </div>
 
         </div>
 
@@ -210,6 +176,80 @@ Editar unidad
 
 {% block extra_js %}
 <script>
+    const endpointResidentes = "{% url 'unidad_residentes_buscar' unidad.id %}";
+    function prepararBuscador(tipo, titulo) {
+        const campo = document.getElementById(`${tipo}_busqueda`);
+        const idSeleccionado = document.getElementById(`${tipo}_id`);
+        const resultados = document.getElementById(`${tipo}_resultados`);
+        const resumen = document.getElementById(`${tipo}_seleccionado`);
+        const limpiar = document.getElementById(`${tipo}_limpiar`);
+        let espera;
+        campo.addEventListener("input", () => {
+            idSeleccionado.value = "";
+            if (tipo === "dueno") actualizarOcupacion();
+            resumen.textContent = "Selecciona una persona de los resultados.";
+            window.clearTimeout(espera);
+            const consulta = campo.value.trim();
+            if (consulta.length < 2) {
+                resultados.replaceChildren();
+                resultados.style.display = "none";
+                return;
+            }
+            espera = window.setTimeout(async () => {
+                try {
+                    const respuesta = await fetch(`${endpointResidentes}?q=${encodeURIComponent(consulta)}`, {
+                        headers: {"X-Requested-With": "XMLHttpRequest"}
+                    });
+                    if (!respuesta.ok) throw new Error("No se pudo buscar");
+                    const datos = await respuesta.json();
+                    resultados.replaceChildren();
+                    if (!datos.resultados.length) {
+                        const vacio = document.createElement("div");
+                        vacio.textContent = "No encontramos residentes con esos datos.";
+                        vacio.style.padding = "10px";
+                        resultados.append(vacio);
+                    } else {
+                        datos.resultados.forEach((persona) => {
+                            const opcion = document.createElement("button");
+                            opcion.type = "button";
+                            opcion.setAttribute("role", "option");
+                            opcion.style.cssText = "display:block;width:100%;text-align:left;padding:10px;border:0;border-bottom:1px solid #e2e8f0;background:#fff;cursor:pointer;";
+                            opcion.textContent = `${persona.nombre} · RUT: ${persona.rut}${persona.condominio ? ` · ${persona.condominio}` : ""}`;
+                            opcion.addEventListener("click", () => {
+                                idSeleccionado.value = persona.id;
+                                campo.value = `${persona.nombre} · ${persona.rut}`;
+                                resumen.textContent = `Seleccionado como ${titulo.toLowerCase()}: ${persona.nombre} · ${persona.rut}`;
+                                resultados.style.display = "none";
+                                if (tipo === "dueno") actualizarOcupacion();
+                            });
+                            resultados.append(opcion);
+                        });
+                    }
+                    resultados.style.display = "block";
+                } catch (_) {
+                    resultados.replaceChildren();
+                    const error = document.createElement("div");
+                    error.textContent = "No se pudo realizar la búsqueda. Intenta nuevamente.";
+                    error.style.cssText = "padding:10px;color:#b91c1c;";
+                    resultados.append(error);
+                    resultados.style.display = "block";
+                }
+            }, 250);
+        });
+        limpiar.addEventListener("click", () => {
+            campo.value = "";
+            idSeleccionado.value = "";
+            resumen.textContent = `Sin ${titulo.toLowerCase()} asignado`;
+            resultados.style.display = "none";
+            if (tipo === "dueno") actualizarOcupacion();
+            campo.focus();
+        });
+        document.addEventListener("click", (evento) => {
+            if (!resultados.contains(evento.target) && evento.target !== campo) resultados.style.display = "none";
+        });
+    }
+    prepararBuscador("dueno", "Propietario");
+    prepararBuscador("arrendatario", "Arrendatario");
     const propietario = document.getElementById("dueno_id");
     const propietarioVive = document.getElementById("propietario_vive");
     const actualizarOcupacion = () => {
