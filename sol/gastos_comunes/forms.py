@@ -74,6 +74,9 @@ class ItemGastoForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        monto = cleaned.get("monto")
+        if monto is not None and monto != monto.to_integral_value():
+            self.add_error("monto", "Ingresa el monto en pesos enteros; el CLP no se divide en centavos.")
         alcance = cleaned.get("alcance")
         if alcance == ItemGasto.Alcance.CONDOMINIO:
             cleaned["edificio"] = None

@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load moneda %}
 {% block title %}Gastos comunes | Comunidad al Día{% endblock %}
 {% block page_title %}Gastos comunes{% endblock %}
 {% block content %}
@@ -66,7 +67,7 @@
     <section class="card account-summary-card">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div><span class="text-primary fw-semibold small">ESTADO DE CUENTA</span><h2 class="h4 mb-1 mt-1">Saldo pendiente total</h2><p class="text-muted mb-0">Suma de cargos publicados menos pagos recibidos en tus unidades.</p></div>
-            <div class="text-end"><strong class="fs-2 {% if saldo_total > 0 %}text-danger{% else %}text-success{% endif %}">${{ saldo_total|floatformat:0|intcomma }}</strong><div>{% if saldo_total > 0 %}<span class="badge text-bg-danger">Pendiente de pago</span>{% else %}<span class="badge text-bg-success">Al día</span>{% endif %}</div></div>
+            <div class="text-end"><strong class="fs-2 {% if saldo_total > 0 %}text-danger{% else %}text-success{% endif %}">{{ saldo_total|clp }}</strong><div>{% if saldo_total > 0 %}<span class="badge text-bg-danger">Pendiente de pago</span>{% else %}<span class="badge text-bg-success">Al día</span>{% endif %}</div></div>
         </div>
     </section>
 
@@ -76,9 +77,9 @@
         <div class="col-12 col-xl-6"><article class="card h-100 mb-0">
             <div class="d-flex flex-wrap justify-content-between gap-2"><div><span class="small text-muted">{{ resumen.unidad.edificio.condominio.nombre }}</span><h3 class="h5 mb-1">{{ resumen.unidad.edificio.nombre }} · Unidad {{ resumen.unidad.numero_unidad }}</h3>
                 {% if resumen.ultima_liquidacion %}<p class="small text-muted mb-0">Último período: {{ resumen.ultima_liquidacion.periodo.mes|stringformat:"02d" }}/{{ resumen.ultima_liquidacion.periodo.anio }} · Vence {{ resumen.ultima_liquidacion.periodo.vencimiento|date:"d/m/Y" }}</p>{% else %}<p class="small text-muted mb-0">Aún no hay liquidaciones publicadas.</p>{% endif %}</div>
-                <div class="text-end"><span class="small text-muted d-block">Saldo acumulado</span><strong class="fs-4 {% if resumen.saldo > 0 %}text-danger{% else %}text-success{% endif %}">${{ resumen.saldo|floatformat:0|intcomma }}</strong></div></div>
+                <div class="text-end"><span class="small text-muted d-block">Saldo acumulado</span><strong class="fs-4 {% if resumen.saldo > 0 %}text-danger{% else %}text-success{% endif %}">{{ resumen.saldo|clp }}</strong></div></div>
             <div class="d-flex flex-wrap gap-2 mt-3"><a class="button button-secondary" href="{% url 'gastos_comunes:cartola_unidad' resumen.unidad.id %}">Ver cartola</a>
-                {% if resumen.webpay_disponible %}<form method="post" action="{% url 'gastos_comunes:pago_iniciar' resumen.ultima_liquidacion.id %}">{% csrf_token %}<button class="button" type="submit">Pagar saldo total · ${{ resumen.saldo|floatformat:0|intcomma }}</button></form>{% endif %}
+                {% if resumen.webpay_disponible %}<form method="post" action="{% url 'gastos_comunes:pago_iniciar' resumen.ultima_liquidacion.id %}">{% csrf_token %}<button class="button" type="submit">Pagar saldo total · {{ resumen.saldo|clp }}</button></form>{% endif %}
                 {% if resumen.webpay_disponible %}<span class="small text-muted align-self-center">{% if resumen.modo_prueba %}Prueba: no se cobrará dinero real.{% else %}Pago con tarjeta mediante Webpay.{% endif %}</span>{% endif %}
             </div>
         </article></div>
@@ -95,8 +96,8 @@
             <tbody>{% for movimiento in movimientos %}<tr class="{% if movimiento.estado == 'vencido' %}table-danger{% elif movimiento.estado == 'pagado' %}table-success{% endif %}">
                 <td class="text-nowrap">{{ movimiento.fecha|date:"d/m/Y" }}</td><td><span class="d-block">{{ movimiento.unidad.edificio.condominio.nombre }}</span><span class="small text-muted">{{ movimiento.unidad.edificio.nombre }} · {{ movimiento.unidad.numero_unidad }}</span></td>
                 <td>Gasto común · {{ movimiento.periodo.mes|stringformat:"02d" }}/{{ movimiento.periodo.anio }}<div class="small text-muted">Vence {{ movimiento.vencimiento|date:"d/m/Y" }}</div></td>
-                <td class="text-end"><strong>${{ movimiento.monto|floatformat:0|intcomma }}</strong></td><td class="text-end">{% if movimiento.monto_pagado %}<strong class="text-success">− ${{ movimiento.monto_pagado|floatformat:0|intcomma }}</strong>{% else %}—{% endif %}</td>
-                <td class="text-end">${{ movimiento.saldo_pendiente|floatformat:0|intcomma }}</td><td>{% if movimiento.estado == 'vencido' %}<span class="badge text-bg-danger">Vencido</span>{% elif movimiento.estado == 'abono' %}<span class="badge text-bg-warning">Abono · pendiente</span>{% elif movimiento.estado == 'pendiente' %}<span class="badge text-bg-secondary">Pendiente</span>{% else %}<span class="badge text-bg-success">Pagado</span>{% endif %}</td>
+                <td class="text-end"><strong>{{ movimiento.monto|clp }}</strong></td><td class="text-end">{% if movimiento.monto_pagado %}<strong class="text-success">− {{ movimiento.monto_pagado|clp }}</strong>{% else %}—{% endif %}</td>
+                <td class="text-end">{{ movimiento.saldo_pendiente|clp }}</td><td>{% if movimiento.estado == 'vencido' %}<span class="badge text-bg-danger">Vencido</span>{% elif movimiento.estado == 'abono' %}<span class="badge text-bg-warning">Abono · pendiente</span>{% elif movimiento.estado == 'pendiente' %}<span class="badge text-bg-secondary">Pendiente</span>{% else %}<span class="badge text-bg-success">Pagado</span>{% endif %}</td>
                 <td><a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:detalle' movimiento.periodo.id %}?unidad={{ movimiento.unidad.id }}">Ver boleta</a></td>
             </tr>{% empty %}<tr><td colspan="8" class="text-center text-muted py-4">Aún no hay movimientos publicados para esta unidad.</td></tr>{% endfor %}</tbody>
         </table></div>

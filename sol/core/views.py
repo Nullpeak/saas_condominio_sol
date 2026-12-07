@@ -1388,7 +1388,8 @@ def usuario_editar(request, usuario_id):
         if es_super_administrador(usuario):
             return redirect("usuarios_lista")
 
-    roles = lista_roles()
+    rol_super_reservado = usuario.rol == Usuario.Rol.SUPER
+    roles = [rol for rol in lista_roles() if rol.id != Usuario.Rol.SUPER]
 
     condominios = usuario_actual.condominios_asignados().filter(activo=True)
 
@@ -1474,11 +1475,20 @@ def usuario_editar(request, usuario_id):
                     "El correo electrónico ya está registrado."
                 )
 
-        rol = None
+        rol = Usuario.Rol.SUPER if rol_super_reservado else None
 
-        if not rol_id:
+        if rol_super_reservado:
+            # El rol de súper administrador se mantiene reservado y no se cambia
+            # desde la edición normal de usuarios.
+            pass
+        elif not rol_id:
             errores.append(
                 "Debes seleccionar un rol."
+            )
+
+        elif rol_id == Usuario.Rol.SUPER:
+            errores.append(
+                "No se puede asignar el rol de Súper administrador desde la edición de usuarios."
             )
 
         elif rol_id in Usuario.Rol.values:
@@ -1559,6 +1569,7 @@ def usuario_editar(request, usuario_id):
             "usuario_actual": usuario_actual,
             "usuario": usuario,
             "roles": roles,
+            "rol_super_reservado": rol_super_reservado,
             "condominios": condominios,
             "errores": errores,
             "datos": request.POST,
@@ -1570,6 +1581,7 @@ def usuario_editar(request, usuario_id):
         "usuario_actual": usuario_actual,
         "usuario": usuario,
         "roles": roles,
+        "rol_super_reservado": rol_super_reservado,
         "condominios": condominios,
         "condominios_asignados_usuario": list(usuario.condominios_administrados.values_list("id", flat=True)),
     })
@@ -4914,5 +4926,16 @@ def unidad_cambiar_estado(request, unidad_id):
     unidad.activo = not unidad.activo
     unidad.desactivada_por_edificio = False  # un cambio a mano manda sobre el del edificio
     unidad.save(update_fields=["activo", "desactivada_por_edificio"])
-    messages.success(request, "Unidad reactivada." if unidad.activo else "Unidad desactivada.")
+    actualizar_alicuotas_iguales(unidad.edificio.condominio)
+    programar_recalculo_borradores(unidad.edificio.condominio_id)
+    if unidad.activo:
+        messages.success(
+            request,
+            f"Unidad {unidad.numero_unidad} reactivada. Se incluirá en los próximos gastos comunes y en el cálculo de alícuotas.",
+        )
+    else:
+        messages.success(
+            request,
+            f"Unidad {unidad.numero_unidad} desactivada. Su historial se conservó y ya no recibirá nuevos gastos comunes.",
+        )
     return redirect("unidades_lista", edificio_id=unidad.edificio_id)
