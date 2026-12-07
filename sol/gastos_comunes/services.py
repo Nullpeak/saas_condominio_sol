@@ -1,4 +1,4 @@
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -13,6 +13,56 @@ CENTAVO = Decimal("0.01")
 
 def dinero(valor):
     return Decimal(valor).quantize(CENTAVO, rounding=ROUND_HALF_UP)
+
+
+def pesos_clp(valor):
+    """Redondea un importe al peso chileno más cercano, sin usar float."""
+    return int(Decimal(str(valor)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def repartir_pesos(total, ponderaciones, semilla=0):
+    """Distribuye pesos enteros por mayor residuo y devuelve también los ajustes."""
+    total = int(total)
+    ponderaciones = {
+        unidad_id: Decimal(str(peso))
+        for unidad_id, peso in ponderaciones.items()
+        if Decimal(str(peso)) > 0
+    }
+    if total < 0:
+        raise ValidationError("No se puede distribuir un monto negativo.")
+    if total == 0:
+        return {}, {}
+    if not ponderaciones:
+        raise ValidationError("No hay unidades con una proporción válida para distribuir el monto.")
+
+    ids_ordenados = sorted(ponderaciones)
+    suma_ponderaciones = sum(ponderaciones.values(), Decimal("0"))
+    asignados = {}
+    residuos = {}
+    for unidad_id, ponderacion in ponderaciones.items():
+        exacto = Decimal(total) * ponderacion / suma_ponderaciones
+        base = int(exacto.to_integral_value(rounding=ROUND_FLOOR))
+        asignados[unidad_id] = base
+        residuos[unidad_id] = exacto - base
+
+    pendientes = total - sum(asignados.values())
+    rango = len(ids_ordenados)
+    posiciones = {unidad_id: indice for indice, unidad_id in enumerate(ids_ordenados)}
+    orden = sorted(
+        ids_ordenados,
+        key=lambda unidad_id: (
+            -residuos[unidad_id],
+            (posiciones[unidad_id] - semilla) % rango,
+        ),
+    )
+    ajustes = {}
+    for unidad_id in orden[:pendientes]:
+        asignados[unidad_id] += 1
+        ajustes[unidad_id] = 1
+
+    if sum(asignados.values()) != total:
+        raise ValidationError("El reparto no cuadra con el monto original; no se puede publicar.")
+    return asignados, ajustes
 
 
 def saldos_acumulados(condominio, hasta_periodo=None):
@@ -268,7 +318,7 @@ def calcular_periodo(periodo: Periodo):
         activo=True,
     ).select_related("edificio"))
     if not unidades:
-        raise ValidationError("El condominio no tiene unidades.")
+        raise ValidationError("El condominio no tiene unidades activas; no hay a quién cobrar este período.")
     total_anterior = periodo.liquidaciones.aggregate(total=Sum("total"))["total"]
     if any(u.alicuota is None for u in unidades):
         raise ValidationError("Faltan alícuotas. Carga el porcentaje oficial de todas las unidades antes de calcular.")
@@ -296,42 +346,91 @@ def calcular_periodo(periodo: Periodo):
 
     for gasto in periodo.gastos.select_related("edificio", "unidad"):
         if gasto.alcance == ItemGasto.Alcance.UNIDAD:
-            asignaciones = [(gasto.unidad, dinero(gasto.monto))]
+            # Una unidad desactivada deja de recibir cargos; conserva su historial.
+            if gasto.unidad_id not in liquidaciones:
+                continue
+            monto = pesos_clp(gasto.monto)
+            asignaciones = [(gasto.unidad, monto, 0)]
         else:
             candidatas = [u for u in unidades if gasto.alcance == ItemGasto.Alcance.CONDOMINIO or u.edificio_id == gasto.edificio_id]
-            denominador = sum((u.alicuota for u in candidatas), Decimal("0"))
-            if not denominador:
+            if not candidatas:
+                # No se reparte un gasto de edificio si ese edificio no tiene unidades activas.
+                continue
+            ponderaciones = {unidad.id: unidad.alicuota for unidad in candidatas}
+            if not sum(ponderaciones.values(), Decimal("0")):
                 raise ValidationError(f"No hay unidades con alícuota para distribuir: {gasto.concepto}.")
-            asignaciones = [(u, dinero(gasto.monto * u.alicuota / denominador)) for u in candidatas]
-            # Ajuste determinista de centavos: la suma distribuida debe coincidir con el gasto fuente.
-            diferencia = dinero(gasto.monto - sum((monto for _, monto in asignaciones), Decimal("0")))
-            if asignaciones and diferencia:
-                unidad_ajuste, monto_ajuste = asignaciones[0]
-                asignaciones[0] = (unidad_ajuste, monto_ajuste + diferencia)
-        for unidad, monto in asignaciones:
+            total_gasto = pesos_clp(gasto.monto)
+            semilla = periodo.anio * 12 + periodo.mes + gasto.pk
+            montos_asignados, ajustes = repartir_pesos(
+                total_gasto, ponderaciones, semilla=semilla,
+            )
+            asignaciones = [
+                (unidad, montos_asignados[unidad.id], ajustes.get(unidad.id, 0))
+                for unidad in candidatas
+            ]
+            if sum(monto for _, monto, _ in asignaciones) != total_gasto:
+                raise ValidationError(f"El reparto de '{gasto.concepto}' no coincide con el total de la boleta.")
+
+        for unidad, monto_asignado, ajuste_redondeo in asignaciones:
             liq = liquidaciones[unidad.id]
             categoria = "ordinario" if gasto.tipo == ItemGasto.Tipo.ORDINARIO else "extraordinario"
-            DetalleCargo.objects.create(liquidacion=liq, concepto=gasto.concepto, categoria=categoria, monto=monto, item_gasto=gasto)
-            if categoria == "ordinario": liq.total_ordinario += monto
-            else: liq.total_extraordinario += monto
+            monto_base = monto_asignado - ajuste_redondeo
+            if monto_base:
+                DetalleCargo.objects.create(
+                    liquidacion=liq, concepto=gasto.concepto,
+                    categoria=categoria, monto=monto_base, item_gasto=gasto,
+                )
+            if ajuste_redondeo:
+                DetalleCargo.objects.create(
+                    liquidacion=liq,
+                    concepto=f"Ajuste de reparto por redondeo · {gasto.concepto}",
+                    categoria="redondeo", monto=ajuste_redondeo, item_gasto=gasto,
+                )
+            if categoria == "ordinario": liq.total_ordinario += monto_asignado
+            else: liq.total_extraordinario += monto_asignado
             if categoria == "ordinario" and gasto.alcance != ItemGasto.Alcance.UNIDAD:
-                bases_reserva[unidad.id] += monto
+                bases_reserva[unidad.id] += monto_asignado
 
     for lectura in periodo.lecturas.select_related("unidad"):
-        monto = dinero(lectura.monto)
+        if lectura.unidad_id not in liquidaciones:
+            continue
+        monto = pesos_clp(lectura.monto)
         liq = liquidaciones[lectura.unidad_id]
         liq.consumos += monto
         DetalleCargo.objects.create(liquidacion=liq,
             concepto=f"Consumo de {lectura.get_tipo_display()} ({lectura.consumo} unidades)", categoria="consumo", monto=monto)
 
+    base_total_reserva = sum(bases_reserva.values(), Decimal("0"))
+    total_fondo_reserva = pesos_clp(
+        base_total_reserva * periodo.recargo_reserva / Decimal("100")
+    )
+    montos_reserva, ajustes_reserva = repartir_pesos(
+        total_fondo_reserva,
+        bases_reserva,
+        semilla=periodo.anio * 12 + periodo.mes,
+    ) if total_fondo_reserva else ({}, {})
+
     for liq in liquidaciones.values():
-        liq.total_ordinario = dinero(liq.total_ordinario)
-        liq.total_extraordinario = dinero(liq.total_extraordinario)
-        liq.consumos = dinero(liq.consumos)
-        liq.fondo_reserva = dinero(bases_reserva[liq.unidad_id] * periodo.recargo_reserva / Decimal("100"))
-        if liq.fondo_reserva:
-            DetalleCargo.objects.create(liquidacion=liq, concepto=f"Fondo de reserva ({periodo.recargo_reserva}%)", categoria="reserva", monto=liq.fondo_reserva)
-        liq.intereses = mora_previa.get(liq.unidad_id, {}).get("interes_por_facturar", Decimal("0"))
+        liq.total_ordinario = pesos_clp(liq.total_ordinario)
+        liq.total_extraordinario = pesos_clp(liq.total_extraordinario)
+        liq.consumos = pesos_clp(liq.consumos)
+        liq.fondo_reserva = montos_reserva.get(liq.unidad_id, 0)
+        monto_base_reserva = liq.fondo_reserva - ajustes_reserva.get(liq.unidad_id, 0)
+        if monto_base_reserva:
+            DetalleCargo.objects.create(
+                liquidacion=liq,
+                concepto=f"Fondo de reserva ({periodo.recargo_reserva}%)",
+                categoria="reserva", monto=monto_base_reserva,
+            )
+        if ajustes_reserva.get(liq.unidad_id):
+            DetalleCargo.objects.create(
+                liquidacion=liq,
+                concepto="Ajuste de reparto por redondeo · Fondo de reserva",
+                categoria="redondeo", monto=ajustes_reserva[liq.unidad_id],
+            )
+        liq.intereses = pesos_clp(
+            mora_previa.get(liq.unidad_id, {}).get("interes_por_facturar", Decimal("0"))
+        )
         if liq.intereses:
             DetalleCargo.objects.create(
                 liquidacion=liq,
@@ -339,20 +438,78 @@ def calcular_periodo(periodo: Periodo):
                 categoria="intereses",
                 monto=liq.intereses,
             )
-        liq.total = dinero(liq.total_ordinario + liq.fondo_reserva + liq.total_extraordinario + liq.consumos + liq.saldo_anterior + liq.intereses)
+        liq.total = pesos_clp(liq.total_ordinario + liq.fondo_reserva + liq.total_extraordinario + liq.consumos + liq.saldo_anterior + liq.intereses)
         with omitir_auditoria_liquidaciones():
             liq.save()
     total_nuevo = sum((liquidacion.total for liquidacion in liquidaciones.values()), Decimal("0"))
+    unidades_ids = [unidad.pk for unidad in unidades]
+    liquidaciones_obsoletas = periodo.liquidaciones.exclude(unidad_id__in=unidades_ids)
+    if liquidaciones_obsoletas.filter(
+        Q(pagos__isnull=False) | Q(pagos_online__isnull=False)
+    ).distinct().exists():
+        raise ValidationError(
+            "Una unidad que dejó de estar activa tiene pagos asociados a este borrador; "
+            "no se puede retirar su liquidación automáticamente. Contacta a soporte antes de publicar."
+        )
+    liquidaciones_obsoletas.delete()
     registrar_resumen_liquidacion(periodo, len(liquidaciones), total_anterior, total_nuevo)
     return len(liquidaciones)
+
+
+def validar_calculo_actual(periodo: Periodo):
+    if not periodo.liquidaciones.exists():
+        raise ValidationError("Primero calcula las liquidaciones.")
+    unidades_activas = list(Unidad.objects.filter(
+        edificio__condominio=periodo.condominio,
+        edificio__activo=True,
+        activo=True,
+    ).values_list("id", "alicuota"))
+    if not unidades_activas:
+        raise ValidationError("El condominio no tiene unidades activas; no hay a quién cobrar este período.")
+    liquidaciones = list(periodo.liquidaciones.select_related("unidad"))
+    liqui_por_unidad = {liq.unidad_id: liq for liq in liquidaciones}
+    if set(liqui_por_unidad) != {unidad_id for unidad_id, _ in unidades_activas} or any(
+        liqui_por_unidad[unidad_id].alicuota_usada != alicuota
+        for unidad_id, alicuota in unidades_activas
+    ):
+        raise ValidationError(
+            "Cambió la cantidad de unidades activas o sus alícuotas desde el último cálculo. "
+            "Recalcula y revisa los importes antes de publicar."
+        )
+    gastos_aplicados = set(DetalleCargo.objects.filter(
+        liquidacion__periodo=periodo,
+        item_gasto__isnull=False,
+    ).values_list("item_gasto_id", flat=True).distinct())
+    gastos_pendientes = []
+    unidades_activas_ids = {unidad_id for unidad_id, _ in unidades_activas}
+    for gasto in periodo.gastos.select_related("unidad", "edificio"):
+        if gasto.alcance == ItemGasto.Alcance.UNIDAD:
+            tiene_destinatarios = gasto.unidad_id in unidades_activas_ids
+        elif gasto.alcance == ItemGasto.Alcance.EDIFICIO:
+            tiene_destinatarios = Unidad.objects.filter(
+                edificio_id=gasto.edificio_id, edificio__activo=True, activo=True,
+            ).exists()
+        else:
+            tiene_destinatarios = True
+        if tiene_destinatarios and gasto.pk not in gastos_aplicados:
+            gastos_pendientes.append(gasto.concepto)
+    lecturas_activas = periodo.lecturas.filter(unidad_id__in=unidades_activas_ids).count()
+    lecturas_calculadas = DetalleCargo.objects.filter(
+        liquidacion__periodo=periodo,
+        categoria="consumo",
+    ).count()
+    if gastos_pendientes or lecturas_activas != lecturas_calculadas:
+        raise ValidationError(
+            "Agregaste o cambiaste gastos o lecturas después del último cálculo. "
+            "Recalcula y revisa los importes antes de publicar."
+        )
 
 
 @transaction.atomic
 def publicar_periodo(periodo: Periodo):
     if periodo.estado != Periodo.Estado.BORRADOR:
         raise ValidationError("El período ya fue publicado.")
-    if not periodo.liquidaciones.exists():
-        raise ValidationError("Primero calcula las liquidaciones.")
+    validar_calculo_actual(periodo)
     periodo.estado = Periodo.Estado.PUBLICADO
     periodo.publicado = timezone.now()
     periodo.save(update_fields=["estado", "publicado"])

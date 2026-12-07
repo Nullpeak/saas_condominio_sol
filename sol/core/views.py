@@ -1388,7 +1388,8 @@ def usuario_editar(request, usuario_id):
         if es_super_administrador(usuario):
             return redirect("usuarios_lista")
 
-    roles = lista_roles()
+    rol_super_reservado = usuario.rol == Usuario.Rol.SUPER
+    roles = [rol for rol in lista_roles() if rol.id != Usuario.Rol.SUPER]
 
     condominios = usuario_actual.condominios_asignados().filter(activo=True)
 
@@ -1474,11 +1475,20 @@ def usuario_editar(request, usuario_id):
                     "El correo electrónico ya está registrado."
                 )
 
-        rol = None
+        rol = Usuario.Rol.SUPER if rol_super_reservado else None
 
-        if not rol_id:
+        if rol_super_reservado:
+            # El rol de súper administrador se mantiene reservado y no se cambia
+            # desde la edición normal de usuarios.
+            pass
+        elif not rol_id:
             errores.append(
                 "Debes seleccionar un rol."
+            )
+
+        elif rol_id == Usuario.Rol.SUPER:
+            errores.append(
+                "No se puede asignar el rol de Súper administrador desde la edición de usuarios."
             )
 
         elif rol_id in Usuario.Rol.values:
@@ -1559,6 +1569,7 @@ def usuario_editar(request, usuario_id):
             "usuario_actual": usuario_actual,
             "usuario": usuario,
             "roles": roles,
+            "rol_super_reservado": rol_super_reservado,
             "condominios": condominios,
             "errores": errores,
             "datos": request.POST,
@@ -1570,6 +1581,7 @@ def usuario_editar(request, usuario_id):
         "usuario_actual": usuario_actual,
         "usuario": usuario,
         "roles": roles,
+        "rol_super_reservado": rol_super_reservado,
         "condominios": condominios,
         "condominios_asignados_usuario": list(usuario.condominios_administrados.values_list("id", flat=True)),
     })

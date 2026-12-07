@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load moneda %}
 
 {% block title %}Detalle de alícuotas | Comunidad al Día{% endblock %}
 {% block page_title %}Detalle de alícuotas{% endblock %}
@@ -43,8 +44,8 @@
                 <tr>
                     <td>{{ detalle.edificio }}</td>
                     <td>{{ detalle.unidad }}</td>
-                    <td>{% if detalle.tiene_alicuota_anterior %}{{ detalle.alicuota_anterior|floatformat:6 }}%{% else %}<span class="text-secondary">Sin configurar</span>{% endif %}</td>
-                    <td class="fw-semibold">{{ detalle.alicuota_nueva|floatformat:6 }}%</td>
+                    <td>{% if detalle.tiene_alicuota_anterior %}{{ detalle.alicuota_anterior|porcentaje_aproximado }}%{% else %}<span class="text-secondary">Sin configurar</span>{% endif %}</td>
+                    <td class="fw-semibold">{{ detalle.alicuota_nueva|porcentaje_aproximado }}%</td>
                 </tr>
                 {% empty %}<tr><td colspan="4" class="text-center text-secondary py-5">{% if busqueda %}No hay unidades que coincidan con la búsqueda.{% else %}Esta operación no tiene detalles por unidad.{% endif %}</td></tr>{% endfor %}
             </tbody>

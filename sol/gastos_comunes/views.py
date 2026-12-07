@@ -20,10 +20,23 @@ from django.utils.text import slugify
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from core.models import Condominio, Unidad, Usuario
+from core.models import (
+    Condominio,
+    Edificio,
+    Unidad,
+    Usuario,
+    proponer_alicuotas_iguales,
+)
 from .forms import ItemGastoForm, PagoForm, PeriodoForm
 from .models import ItemGasto, LecturaMedidor, Liquidacion, MercadoPagoConexion, MercadoPagoIntentoOAuth, PagoOnline, PagoRegistrado, Periodo, WebpayConexion
-from .services import calcular_periodo, movimientos_cartola, publicar_periodo, resumen_mora, saldos_acumulados
+from .services import (
+    calcular_periodo,
+    movimientos_cartola,
+    publicar_periodo,
+    resumen_mora,
+    saldos_acumulados,
+    validar_calculo_actual,
+)
 from .excel import crear_plantilla, leer_tabla
 from .mercadopago import MercadoPagoError, crear_checkout, crear_intento_oauth, completar_oauth, es_modo_prueba, localizar_pago_webhook, secreto_webhook_actual, sincronizar_pago, verificar_firma_webhook
 from .webpay import WebpayError, actualizar_estado_pago as actualizar_estado_webpay, cifrar_api_key, consultar_transaccion as consultar_webpay, confirmar_transaccion as confirmar_webpay, crear_transaccion as crear_transaccion_webpay, validar_api_key, validar_codigo_comercio
@@ -288,6 +301,10 @@ def detalle(request, periodo_id):
         saldos = saldos_acumulados(periodo.condominio, periodo)
         moras = resumen_mora(periodo.condominio)
         for liquidacion in liquidaciones:
+            liquidacion.tiene_ajuste_redondeo = any(
+                detalle.categoria == "redondeo"
+                for detalle in liquidacion.detalles.all()
+            )
             if liquidacion.unidad_id not in cartolas_por_unidad:
                 cartolas_por_unidad[liquidacion.unidad_id] = movimientos_cartola(liquidacion.unidad)
             movimiento_boleta = next(
@@ -336,11 +353,22 @@ def detalle(request, periodo_id):
         if accion == "agregar_gasto" and periodo.estado == Periodo.Estado.BORRADOR:
             item_form = ItemGastoForm(request.POST, request.FILES, periodo=periodo)
             if item_form.is_valid():
+                tenia_calculo_previo = periodo.liquidaciones.exists()
                 item = item_form.save(commit=False)
                 item.periodo = periodo
                 try:
                     item.full_clean(); item.save()
-                    messages.success(request, "Gasto agregado al borrador.")
+                    mensaje = "Gasto agregado al borrador."
+                    fallo_calculo = False
+                    if tenia_calculo_previo:
+                        try:
+                            cantidad = calcular_periodo(periodo)
+                            mensaje = f"Gasto agregado y cálculo actualizado para {cantidad} unidades."
+                        except ValidationError as exc:
+                            fallo_calculo = True
+                            messages.warning(request, f"Gasto agregado, pero falta actualizar el cálculo: {error_formulario(exc)}")
+                    if not fallo_calculo:
+                        messages.success(request, mensaje)
                     return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
                 except ValidationError as exc:
                     item_form.add_error(None, error_formulario(exc))
@@ -388,19 +416,29 @@ def detalle(request, periodo_id):
                     return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
         elif accion == "coeficientes" and periodo.estado == Periodo.Estado.BORRADOR:
             try:
+                tenia_calculo_previo = periodo.liquidaciones.exists()
                 resultado = importar_alicuotas(request, periodo)
                 if resultado["actualizadas"]:
-                    messages.success(
-                        request,
+                    texto = (
                         f"Planilla aplicada: {resultado['actualizadas']} unidades cambiaron. "
-                        "El detalle quedó agrupado en el historial administrativo.",
+                        "El detalle quedó agrupado en el historial administrativo."
                     )
+                    if tenia_calculo_previo:
+                        try:
+                            cantidad = calcular_periodo(periodo)
+                            texto += f" Cálculo actualizado para {cantidad} unidades."
+                        except ValidationError as exc:
+                            messages.warning(request, f"Planilla aplicada, pero falta actualizar el cálculo: {error_formulario(exc)}")
+                            texto = None
+                    if texto:
+                        messages.success(request, texto)
                 else:
                     messages.info(request, "La planilla es válida y no contenía cambios nuevos para guardar.")
                 return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
             except (ValueError, ValidationError, KeyError, InvalidOperation, UnicodeDecodeError) as exc:
                 messages.error(request, f"No se importó el archivo: {error_formulario(exc)}")
         elif accion == "alicuotas_iguales" and periodo.estado == Periodo.Estado.BORRADOR:
+            tenia_calculo_previo = periodo.liquidaciones.exists()
             unidades_activas = list(Unidad.objects.filter(
                 edificio__condominio=periodo.condominio,
                 edificio__activo=True,
@@ -410,16 +448,10 @@ def detalle(request, periodo_id):
                 messages.error(request, "El condominio no tiene unidades activas para asignar alícuotas.")
             else:
                 suma_antes = sum((u.alicuota or Decimal("0") for u in unidades_activas), Decimal("0"))
-                precision = Decimal("0.000001")
-                valor_base = (Decimal("100") / len(unidades_activas)).quantize(
-                    precision, rounding=ROUND_HALF_UP
-                )
-                diferencia = int(((Decimal("100") - valor_base * len(unidades_activas)) / precision).to_integral_value())
-                ajuste = precision if diferencia > 0 else -precision
                 cambios = []
-                for indice, unidad in enumerate(unidades_activas):
+                propuestas = proponer_alicuotas_iguales(unidades_activas)
+                for unidad, nueva in propuestas:
                     anterior = unidad.alicuota
-                    nueva = valor_base + (ajuste if indice < abs(diferencia) else Decimal("0"))
                     unidad.alicuota = nueva
                     if anterior != nueva:
                         cambios.append({
@@ -431,6 +463,8 @@ def detalle(request, periodo_id):
                 suma_despues = sum((u.alicuota or Decimal("0") for u in unidades_activas), Decimal("0"))
                 with transaction.atomic():
                     Unidad.objects.bulk_update(unidades_activas, ["alicuota"])
+                    periodo.condominio.alicuotas_iguales_automaticas = True
+                    periodo.condominio.save(update_fields=["alicuotas_iguales_automaticas"])
                     registrar_resumen_alicuotas(
                         periodo.condominio,
                         "Asignación de partes iguales",
@@ -438,21 +472,49 @@ def detalle(request, periodo_id):
                         suma_antes,
                         suma_despues,
                     )
+                mensaje_recalculo = ""
+                if tenia_calculo_previo:
+                    try:
+                        cantidad = calcular_periodo(periodo)
+                        mensaje_recalculo = f" El cálculo se actualizó para {cantidad} unidades."
+                    except ValidationError as exc:
+                        messages.warning(request, f"Alícuotas iguales guardadas, pero falta actualizar el cálculo: {error_formulario(exc)}")
                 messages.success(
                     request,
                     f"Se asignaron alícuotas iguales a {len(unidades_activas)} unidades activas. "
-                    "La suma queda en 100%; puedes cambiar los valores según el reglamento.",
+                    f"La suma queda en 100%; puedes cambiar los valores según el reglamento.{mensaje_recalculo}",
                 )
                 return redirect(f"{reverse('gastos_comunes:detalle', kwargs={'periodo_id': periodo.pk})}?alicuotas_actualizadas=1#alicuotas-unidades")
         elif accion == "lecturas" and periodo.estado == Periodo.Estado.BORRADOR:
+            tenia_calculo_previo = periodo.liquidaciones.exists()
             try:
                 cantidad = importar_lecturas(request, periodo)
-                messages.success(request, f"Se importaron {cantidad} lecturas.")
+                if tenia_calculo_previo:
+                    try:
+                        unidades_calculadas = calcular_periodo(periodo)
+                        messages.success(request, f"Se importaron {cantidad} lecturas y el cálculo se actualizó para {unidades_calculadas} unidades.")
+                    except ValidationError as exc:
+                        messages.warning(request, f"Se importaron {cantidad} lecturas, pero falta actualizar el cálculo: {error_formulario(exc)}")
+                else:
+                    messages.success(request, f"Se importaron {cantidad} lecturas.")
                 return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
             except (ValueError, ValidationError, KeyError, InvalidOperation, UnicodeDecodeError) as exc:
                 messages.error(request, f"No se importaron las lecturas: {error_formulario(exc)}")
 
-    liquidaciones = list(periodo.liquidaciones.select_related("unidad", "unidad__edificio").prefetch_related("pagos", "detalles").order_by("unidad__edificio__numero", "unidad__numero_unidad"))
+    liquidaciones_qs = periodo.liquidaciones.select_related(
+        "unidad", "unidad__edificio",
+    ).prefetch_related("pagos", "detalles")
+    borrador_desactualizado = False
+    if periodo.estado == Periodo.Estado.BORRADOR:
+        liquidaciones_qs = liquidaciones_qs.filter(
+            unidad__activo=True,
+            unidad__edificio__activo=True,
+        )
+        try:
+            validar_calculo_actual(periodo)
+        except ValidationError:
+            borrador_desactualizado = True
+    liquidaciones = list(liquidaciones_qs.order_by("unidad__edificio__numero", "unidad__numero_unidad"))
     saldos = saldos_acumulados(periodo.condominio, periodo) if periodo.estado == Periodo.Estado.PUBLICADO else {}
     moras = resumen_mora(periodo.condominio) if periodo.estado == Periodo.Estado.PUBLICADO else {}
     grupos_por_edificio = {}
@@ -491,6 +553,25 @@ def detalle(request, periodo_id):
         edificio__activo=True,
         activo=True,
     ).only("alicuota"))
+    unidades_activas_qs = Unidad.objects.filter(
+        edificio__condominio=periodo.condominio,
+        edificio__activo=True,
+        activo=True,
+    )
+    edificios_con_unidades_activas = Edificio.objects.filter(
+        condominio=periodo.condominio,
+        activo=True,
+        unidades__activo=True,
+    ).distinct()
+    gastos_dirigidos_a_inactivas = periodo.gastos.filter(
+        alcance=ItemGasto.Alcance.UNIDAD,
+    ).exclude(unidad_id__in=unidades_activas_qs.values("id")).count()
+    gastos_de_edificios_sin_unidades = periodo.gastos.filter(
+        alcance=ItemGasto.Alcance.EDIFICIO,
+    ).exclude(edificio_id__in=edificios_con_unidades_activas.values("id")).count()
+    lecturas_de_unidades_inactivas = periodo.lecturas.exclude(
+        unidad_id__in=unidades_activas_qs.values("id"),
+    ).count()
     alicuotas_configuradas = sum(1 for unidad in unidades_activas if unidad.alicuota is not None)
     suma_alicuotas = sum((unidad.alicuota or Decimal("0") for unidad in unidades_activas), Decimal("0"))
     ultimo_periodo = Periodo.objects.filter(condominio=periodo.condominio, estado=Periodo.Estado.PUBLICADO).order_by("-anio", "-mes").first()
@@ -508,6 +589,12 @@ def detalle(request, periodo_id):
         "item_form": item_form, "pago_form": pago_form,
         "es_gestion": True, "unidades_sin_alicuota": Unidad.objects.filter(edificio__condominio=periodo.condominio, edificio__activo=True, activo=True, alicuota__isnull=True).count(),
         "unidades_activas_count": len(unidades_activas),
+        "cargos_excluidos_unidades_inactivas": (
+            gastos_dirigidos_a_inactivas
+            + gastos_de_edificios_sin_unidades
+            + lecturas_de_unidades_inactivas
+        ),
+        "borrador_desactualizado": borrador_desactualizado,
         "alicuotas_configuradas": alicuotas_configuradas,
         "suma_alicuotas": suma_alicuotas,
         "today": timezone.localdate(),
@@ -1176,6 +1263,9 @@ def importar_alicuotas(request, periodo):
         suma_despues,
         filas_sin_cambio=len(vistas) - len(cambios),
     )
+    if periodo.condominio.alicuotas_iguales_automaticas:
+        periodo.condominio.alicuotas_iguales_automaticas = False
+        periodo.condominio.save(update_fields=["alicuotas_iguales_automaticas"])
     return {"actualizadas": len(cambios), "sin_cambio": len(vistas) - len(cambios)}
 
 

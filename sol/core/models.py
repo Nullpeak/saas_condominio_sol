@@ -1,6 +1,8 @@
 import os
 from io import BytesIO
 from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
+import logging
 from django.conf import settings
 from django.utils.text import slugify
 from PIL import Image, ImageOps
@@ -16,6 +18,70 @@ from .validators import (
 )
 
 # Create your models here.
+logger = logging.getLogger(__name__)
+
+
+def proponer_alicuotas_iguales(unidades):
+    """Devuelve alícuotas iguales que suman exactamente 100, con seis decimales."""
+    unidades = list(unidades)
+    if not unidades:
+        return []
+    precision = Decimal("0.000001")
+    base = (Decimal("100") / len(unidades)).quantize(
+        precision, rounding=ROUND_HALF_UP
+    )
+    diferencia = int(((Decimal("100") - base * len(unidades)) / precision).to_integral_value())
+    ajuste = precision if diferencia > 0 else -precision
+    return [
+        (unidad, base + (ajuste if indice < abs(diferencia) else Decimal("0")))
+        for indice, unidad in enumerate(unidades)
+    ]
+
+
+def actualizar_alicuotas_iguales(condominio):
+    """Reparte el 100% entre las unidades activas cuando el condominio usa partes iguales."""
+    if not condominio or not condominio.alicuotas_iguales_automaticas:
+        return 0
+    unidades = list(Unidad.objects.filter(
+        edificio__condominio=condominio,
+        edificio__activo=True,
+        activo=True,
+    ).order_by("pk"))
+    propuestas = proponer_alicuotas_iguales(unidades)
+    for unidad, alicuota in propuestas:
+        unidad.alicuota = alicuota
+    if propuestas:
+        Unidad.objects.bulk_update(unidades, ["alicuota"])
+    return len(propuestas)
+
+
+def programar_recalculo_borradores(condominio_id):
+    """Actualiza los borradores ya calculados al cambiar el conjunto de unidades."""
+    if not condominio_id:
+        return
+
+    def recalcular():
+        from gastos_comunes.models import Periodo
+        from gastos_comunes.services import calcular_periodo
+
+        borradores = Periodo.objects.filter(
+            condominio_id=condominio_id,
+            estado=Periodo.Estado.BORRADOR,
+            liquidaciones__isnull=False,
+        ).distinct()
+        for periodo in borradores.iterator():
+            try:
+                calcular_periodo(periodo)
+            except ValidationError:
+                # Un borrador con alícuotas oficiales incompletas queda pendiente de revisión.
+                continue
+            except Exception:
+                logger.exception(
+                    "No se pudo actualizar automáticamente el borrador de gastos comunes %s",
+                    periodo.pk,
+                )
+
+    transaction.on_commit(recalcular)
 
 
 def imagen_a_jpg(archivo, max_lado, calidad):
@@ -79,6 +145,10 @@ class Condominio(models.Model):
         null=True, blank=True,
         validators=[MinValueValidator(1), MaxValueValidator(20)],
     )
+    alicuotas_iguales_automaticas = models.BooleanField(
+        default=False,
+        help_text="Recalcula las alícuotas entre unidades activas cuando cambia su cantidad.",
+    )
 
     class Meta:
         db_table = "condominio"
@@ -138,7 +208,11 @@ class Edificio(models.Model):
         """Desactiva el edificio y todas sus unidades activas. Devuelve cuántas unidades se desactivaron."""
         self.activo = False
         self.save(update_fields=["activo"])
-        return self.unidades.filter(activo=True).update(activo=False, desactivada_por_edificio=True)
+        desactivadas = self.unidades.filter(activo=True).update(activo=False, desactivada_por_edificio=True)
+        actualizar_alicuotas_iguales(self.condominio)
+        if desactivadas:
+            programar_recalculo_borradores(self.condominio_id)
+        return desactivadas
 
     @transaction.atomic
     def reactivar(self):
@@ -154,8 +228,12 @@ class Edificio(models.Model):
             dentro = apagadas.filter(piso__lte=self.numero_pisos, posicion__lte=self.viviendas_por_piso)
         reactivadas = dentro.update(activo=True, desactivada_por_edificio=False)
         apagadas.update(desactivada_por_edificio=False)  # las que quedaron fuera de la configuración siguen inactivas
+        actualizar_alicuotas_iguales(self.condominio)
+        if reactivadas:
+            programar_recalculo_borradores(self.condominio_id)
         return reactivadas
 
+    @transaction.atomic
     def sincronizar_unidades(self, configuracion_anterior=None):
         """Agrega los espacios faltantes y desactiva los que quedan fuera de la configuración."""
         if not self.numero_pisos or not self.viviendas_por_piso:
@@ -207,12 +285,14 @@ class Edificio(models.Model):
         ]
         if nuevas:
             Unidad.objects.bulk_create(nuevas)
+        if nuevas or desactivar or reactivar:
+            actualizar_alicuotas_iguales(self.condominio)
+            programar_recalculo_borradores(self.condominio_id)
         return len(nuevas), len(desactivar), len(reactivar)
 
     def generar_unidades(self):
         ancho = len(str(self.viviendas_por_piso))
-        Unidad.objects.bulk_create(
-            [
+        nuevas = [
                 Unidad(
                     edificio=self,
                     piso=piso,
@@ -222,7 +302,11 @@ class Edificio(models.Model):
                 for piso in range(1, self.numero_pisos + 1)
                 for pos in range(1, self.viviendas_por_piso + 1)
             ]
-        )
+        if nuevas:
+            Unidad.objects.bulk_create(nuevas)
+        actualizar_alicuotas_iguales(self.condominio)
+        if nuevas:
+            programar_recalculo_borradores(self.condominio_id)
 #
 class Unidad(models.Model):
     edificio = models.ForeignKey(Edificio,on_delete=models.CASCADE,related_name="unidades",)

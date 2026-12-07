@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load moneda %}
 
 {% block title %}Reportes | Comunidad al Día{% endblock %}
 {% block page_title %}Reportes de gestión{% endblock %}
@@ -130,8 +131,8 @@
                         {% if tipo == "reservas" %}<td>{{ fila.area_comun__nombre|default:"Sin área" }}</td><td>{{ fila.total }}</td><td>{{ fila.pendientes }}</td><td>{{ fila.aprobadas }}</td><td>{{ fila.completadas }}</td><td>{{ fila.canceladas }}</td><td>{{ fila.rechazadas }}</td>
                         {% elif tipo == "mantenimiento" %}<td>{{ fila.elemento__categoria }}</td><td>{{ fila.tipo_mantenimiento_display }}</td><td>{{ fila.total }}</td><td>{{ fila.elementos }}</td><td>{{ fila.proximos }}</td><td>{{ fila.vencidos }}</td>
                         {% elif tipo == "tickets" %}<td>{% if fila.asignado__nombre %}{{ fila.asignado__nombre }} {{ fila.asignado__apellido }}{% else %}Sin asignar{% endif %}</td><td>{{ fila.total }}</td><td>{{ fila.abiertos }}</td><td>{{ fila.resueltos }}</td><td>{{ fila.cerrados }}</td>
-                        {% elif tipo == "morosidad" %}<td>{{ fila.situacion }}</td><td>{{ fila.unidades }}</td><td>${{ fila.saldo|floatformat:0 }}</td>
-                        {% else %}<td>{{ fila.categoria|capfirst }}</td><td>{{ fila.registros }}</td><td>${{ fila.total|floatformat:0 }}</td>{% endif %}
+                        {% elif tipo == "morosidad" %}<td>{{ fila.situacion }}</td><td>{{ fila.unidades }}</td><td>{{ fila.saldo|clp }}</td>
+                        {% else %}<td>{{ fila.categoria|capfirst }}</td><td>{{ fila.registros }}</td><td>{{ fila.total|clp }}</td>{% endif %}
                     </tr>{% endfor %}
                 </tbody>
             </table>
@@ -154,8 +155,8 @@
                         {% if tipo == "reservas" %}<td>{{ registro.unidad.edificio.condominio.nombre }}</td><td>{{ registro.area_comun.nombre|default:"—" }}</td><td>{{ registro.unidad }}</td><td>{{ registro.fecha_reserva|date:"d/m/Y H:i" }}</td><td>{{ registro.fin_reserva|date:"d/m/Y H:i"|default:"—" }}</td><td>{{ registro.get_estado_display }}</td><td>{{ registro.usuario.nombre }} {{ registro.usuario.apellido }}</td>
                         {% elif tipo == "mantenimiento" %}<td>{{ registro.elemento.condominio.nombre }}</td><td>{{ registro.elemento.nombre }}</td><td>{{ registro.get_tipo_mantenimiento_display }}</td><td>{{ registro.fecha|date:"d/m/Y" }}</td><td>{{ registro.get_estado_display }}</td><td>{{ registro.proximo_mantenimiento|date:"d/m/Y"|default:"—" }}</td><td>{{ registro.descripcion|truncatechars:100 }}</td>
                         {% elif tipo == "tickets" %}<td>#{{ registro.pk }}</td><td>{{ registro.condominio.nombre }}</td><td>{{ registro.unidad|default:"—" }}</td><td>{{ registro.titulo }}</td><td>{{ registro.get_categoria_display }}</td><td>{{ registro.get_prioridad_display|default:"Sin definir" }}</td><td>{{ registro.get_estado_display }}</td><td>{{ registro.asignado|default:"Sin asignar" }}</td><td>{{ registro.usuario }}</td><td>{{ registro.creado|date:"d/m/Y H:i" }}</td>
-                        {% elif tipo == "morosidad" %}<td>{{ registro.0 }}</td><td>{{ registro.2|stringformat:"02d" }}/{{ registro.1 }}</td><td>{{ registro.3 }}</td><td>{{ registro.4 }}</td><td>${{ registro.5|floatformat:0 }}</td><td>${{ registro.6|floatformat:0 }}</td><td>${{ registro.7|floatformat:0 }}</td><td>{{ registro.8 }}</td>
-                        {% else %}<td>{{ registro.0 }}</td><td>{{ registro.1 }}</td><td>{{ registro.2 }}</td><td>{{ registro.3 }}</td><td>{{ registro.4|capfirst }}</td><td>{{ registro.5 }}</td><td>${{ registro.6|floatformat:0 }}</td>{% endif %}
+                        {% elif tipo == "morosidad" %}<td>{{ registro.0 }}</td><td>{{ registro.2|stringformat:"02d" }}/{{ registro.1 }}</td><td>{{ registro.3 }}</td><td>{{ registro.4 }}</td><td>{{ registro.5|clp }}</td><td>{{ registro.6|clp }}</td><td>{{ registro.7|clp }}</td><td>{{ registro.8 }}</td>
+                        {% else %}<td>{{ registro.0 }}</td><td>{{ registro.1 }}</td><td>{{ registro.2 }}</td><td>{{ registro.3 }}</td><td>{{ registro.4|capfirst }}</td><td>{{ registro.5 }}</td><td>{{ registro.6|clp }}</td>{% endif %}
                     </tr>{% endfor %}
                 </tbody>
             </table>

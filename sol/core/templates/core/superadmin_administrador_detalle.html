@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load moneda %}
 
 {% block title %}{{ administrador.nombre }} {{ administrador.apellido }} | Comunidad al Día{% endblock %}
 {% block page_title %}Ficha de administrador{% endblock %}
@@ -58,7 +59,7 @@
                                     <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{ area.nombre }}</strong><span class="text-secondary">{% if area.reservable %}Reservable{% else %}No reservable{% endif %}</span></div>
                                     {% if area.descripcion %}<p class="mb-2 mt-2">{{ area.descripcion }}</p>{% endif %}
                                     <div class="small text-secondary">Capacidad: {{ area.capacidad|default:"No indicada" }} · Duración máxima: {% if area.duracion_maxima %}{{ area.duracion_maxima }} h{% else %}Sin límite indicado{% endif %}</div>
-                                    {% if area.costo %}<div class="small text-secondary">Costo: {{ area.costo.nombre }} (${{ area.costo.monto }})</div>{% endif %}
+                                    {% if area.costo %}<div class="small text-secondary">Costo: {{ area.costo.nombre }} ({{ area.costo.monto|clp }})</div>{% endif %}
                                     <div class="small text-secondary">Reserva obligatoria: {% if area.requiere_reserva %}Sí{% else %}No{% endif %} · Gastos al día: {% if area.requiere_gastos_al_dia %}Sí{% else %}No{% endif %}</div>
                                     {% if area.horarios_detalle %}<ul class="small mb-0 mt-2">{% for horario in area.horarios_detalle %}<li>{{ horario.dia }}: {{ horario.inicio|time:"H:i" }}–{{ horario.fin|time:"H:i" }}</li>{% endfor %}</ul>{% else %}<div class="small text-secondary mt-2">Sin horarios configurados</div>{% endif %}
                                 </div>
@@ -84,7 +85,7 @@
                                             <td>{{ unidad.numero_unidad }}</td><td>{% if unidad.activo %}Activa{% else %}Desactivada{% endif %}</td>
                                             <td>{% if unidad.dueno %}{{ unidad.dueno.nombre }} {{ unidad.dueno.apellido }}{% if not unidad.propietario_vive %} · no vive ahí{% endif %}{% else %}Sin propietario registrado{% endif %}</td>
                                             <td>{% if unidad.arrendatario %}{{ unidad.arrendatario.nombre }} {{ unidad.arrendatario.apellido }}{% else %}—{% endif %}</td>
-                                            <td>{% if unidad.tiene_alicuota %}{{ unidad.alicuota }}%{% else %}Sin configurar{% endif %}</td>
+                                            <td>{% if unidad.tiene_alicuota %}{{ unidad.alicuota|porcentaje_aproximado }}%{% else %}Sin configurar{% endif %}</td>
                                         </tr>
                                     {% endfor %}
                                 </tbody></table></div>
