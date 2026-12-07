@@ -6,10 +6,54 @@ condominio) y la pantalla "Crear condominio". Así los dos crean exactamente lo 
 condominio, edificios y todas sus unidades.
 """
 from django.db import transaction
+from django.utils import timezone
 
 from launch.ciudades import ciudades_chile
 
-from .models import Ciudad, Condominio
+from .models import Ciudad, Condominio, Reservacion
+
+
+MOTIVO_HORARIO_RESERVA = (
+    "Horario no disponible: la disponibilidad del área común cambió y ya no cubre "
+    "el horario reservado."
+)
+
+
+def cancelar_reservas_fuera_de_horario(area, actor=None):
+    """Cancela y notifica reservas futuras que ya no caben en los horarios del área."""
+    horarios = list(area.horarios.all())
+    ahora = timezone.now()
+    reservas = Reservacion.objects.filter(
+        area_comun=area,
+        tipo_reserva=Reservacion.Tipo.AREA_COMUN,
+        estado__in=(Reservacion.Estado.PENDIENTE, Reservacion.Estado.APROBADO),
+        fecha_reserva__gt=ahora,
+    ).select_related("unidad", "usuario")
+
+    canceladas = 0
+    for reserva in reservas.iterator():
+        if not _reserva_cubierta_por_horario(reserva, horarios):
+            reserva.estado = Reservacion.Estado.CANCELADO
+            reserva.motivo_cancelacion = MOTIVO_HORARIO_RESERVA
+            reserva._actor = actor
+            reserva.save(update_fields=["estado", "motivo_cancelacion"])
+            canceladas += 1
+    return canceladas
+
+
+def _reserva_cubierta_por_horario(reserva, horarios):
+    if not reserva.fin_reserva:
+        return False
+    inicio = timezone.localtime(reserva.fecha_reserva)
+    fin = timezone.localtime(reserva.fin_reserva)
+    if inicio.date() != fin.date():
+        return False
+    return any(
+        horario.dia_semana == inicio.weekday()
+        and horario.hora_inicio <= inicio.time() <= horario.hora_fin
+        and horario.hora_inicio <= fin.time() <= horario.hora_fin
+        for horario in horarios
+    )
 
 
 @transaction.atomic

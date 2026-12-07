@@ -33,6 +33,7 @@ from visitas.models import Visita
 from mantenimientos.models import ElementoMantenimiento, RegistroMantenimiento
 from .paginacion import paginar
 from invitaciones.models import Invitacion
+from .servicios import cancelar_reservas_fuera_de_horario
 
 from .validators import *
 from .models import *
@@ -2970,12 +2971,24 @@ def area_comun_horario_actualizar(request, horario_id):
             status=400
         )
 
-    horario.save(
-        update_fields=[
-            "dia_semana",
-            "hora_inicio",
-            "hora_fin",
-        ]
+    with transaction.atomic():
+        horario.save(
+            update_fields=[
+                "dia_semana",
+                "hora_inicio",
+                "hora_fin",
+            ]
+        )
+        reservas_canceladas = cancelar_reservas_fuera_de_horario(
+            area,
+            actor=usuario_actual,
+        )
+
+    mensaje = (
+        f"Horario actualizado. Se cancelaron {reservas_canceladas} reserva(s) "
+        "futura(s) que quedaron fuera de la disponibilidad; se notificó a sus residentes."
+        if reservas_canceladas
+        else "Horario actualizado. No hubo reservas futuras que cancelar."
     )
 
     return JsonResponse(
@@ -2984,6 +2997,8 @@ def area_comun_horario_actualizar(request, horario_id):
             "dia_semana": horario.dia_semana,
             "hora_inicio": horario.hora_inicio.strftime("%H:%M"),
             "hora_fin": horario.hora_fin.strftime("%H:%M"),
+            "reservas_canceladas": reservas_canceladas,
+            "mensaje": mensaje,
         }
     )
 
@@ -3011,8 +3026,23 @@ def area_comun_horario_eliminar(request, horario_id):
         return redirect("condominios_lista")
 
     if request.method == "POST":
-
-        horario.delete()
+        with transaction.atomic():
+            horario.delete()
+            reservas_canceladas = cancelar_reservas_fuera_de_horario(
+                area,
+                actor=usuario_actual,
+            )
+        mensaje = (
+            f"Horario eliminado. Se cancelaron {reservas_canceladas} reserva(s) "
+            "futura(s) que quedaron fuera de la disponibilidad; se notificó a sus residentes."
+            if reservas_canceladas
+            else "Horario eliminado. No hubo reservas futuras que cancelar."
+        )
+        return JsonResponse({
+            "ok": True,
+            "reservas_canceladas": reservas_canceladas,
+            "mensaje": mensaje,
+        })
 
     return redirect(
         "area_comun_horarios",
