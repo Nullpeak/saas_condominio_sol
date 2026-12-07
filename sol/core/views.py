@@ -4914,5 +4914,16 @@ def unidad_cambiar_estado(request, unidad_id):
     unidad.activo = not unidad.activo
     unidad.desactivada_por_edificio = False  # un cambio a mano manda sobre el del edificio
     unidad.save(update_fields=["activo", "desactivada_por_edificio"])
-    messages.success(request, "Unidad reactivada." if unidad.activo else "Unidad desactivada.")
+    actualizar_alicuotas_iguales(unidad.edificio.condominio)
+    programar_recalculo_borradores(unidad.edificio.condominio_id)
+    if unidad.activo:
+        messages.success(
+            request,
+            f"Unidad {unidad.numero_unidad} reactivada. Se incluirá en los próximos gastos comunes y en el cálculo de alícuotas.",
+        )
+    else:
+        messages.success(
+            request,
+            f"Unidad {unidad.numero_unidad} desactivada. Su historial se conservó y ya no recibirá nuevos gastos comunes.",
+        )
     return redirect("unidades_lista", edificio_id=unidad.edificio_id)
