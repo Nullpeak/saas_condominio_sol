@@ -20,6 +20,17 @@ def pesos_clp(valor):
     return int(Decimal(str(valor)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
+def monto_item_gasto_clp(gasto):
+    """Valida el monto fuente de una boleta, que en CLP debe ser un peso entero."""
+    monto = Decimal(str(gasto.monto))
+    if monto < 1 or monto != monto.to_integral_value():
+        raise ValidationError(
+            f"El gasto '{gasto.concepto}' debe tener un monto de al menos $1 y sin decimales. "
+            "Corrígelo antes de calcular el período."
+        )
+    return int(monto)
+
+
 def repartir_pesos(total, ponderaciones, semilla=0):
     """Distribuye pesos enteros por mayor residuo y devuelve también los ajustes."""
     total = int(total)
@@ -349,7 +360,7 @@ def calcular_periodo(periodo: Periodo):
             # Una unidad desactivada deja de recibir cargos; conserva su historial.
             if gasto.unidad_id not in liquidaciones:
                 continue
-            monto = pesos_clp(gasto.monto)
+            monto = monto_item_gasto_clp(gasto)
             asignaciones = [(gasto.unidad, monto, 0)]
         else:
             candidatas = [u for u in unidades if gasto.alcance == ItemGasto.Alcance.CONDOMINIO or u.edificio_id == gasto.edificio_id]
@@ -359,7 +370,7 @@ def calcular_periodo(periodo: Periodo):
             ponderaciones = {unidad.id: unidad.alicuota for unidad in candidatas}
             if not sum(ponderaciones.values(), Decimal("0")):
                 raise ValidationError(f"No hay unidades con alícuota para distribuir: {gasto.concepto}.")
-            total_gasto = pesos_clp(gasto.monto)
+            total_gasto = monto_item_gasto_clp(gasto)
             semilla = periodo.anio * 12 + periodo.mes + gasto.pk
             montos_asignados, ajustes = repartir_pesos(
                 total_gasto, ponderaciones, semilla=semilla,
