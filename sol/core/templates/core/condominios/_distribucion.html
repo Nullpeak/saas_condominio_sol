@@ -1,0 +1,362 @@
+{% comment %}
+Distribución de edificios y unidades (lo usan el launch y "Crear condominio").
+Parámetro: form (launch.forms.CondominioForm). Lee los campos edificios, numero_pisos y
+viviendas_por_piso, y escribe en el campo oculto `distribucion` un JSON que valida
+CondominioForm._plan_edificios().
+{% endcomment %}
+<style>
+    .dist { --dist-accent: var(--cad-green, var(--accent, #167c69)); --dist-line: var(--line, #e2e8f0); --dist-muted: var(--muted, #64748b); --dist-bg: var(--surface, #fff); --dist-soft: rgb(22 124 105 / 8%); margin-top: 18px; }
+    .dist input[type=checkbox], .dist input[type=radio] { width: auto; padding: 0; margin: 0; accent-color: var(--dist-accent); }
+    .dist-bloque + .dist-bloque { margin-top: 20px; }
+    .dist-titulo { margin: 0 0 8px; font-weight: 650; font-size: 15px; }
+    .dist-ayuda { margin: -4px 0 10px; color: var(--dist-muted); font-size: 13px; }
+
+    .dist-formatos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .dist-formato { position: relative; display: block; margin: 0; padding: 12px 12px 12px 38px; border: 1.5px solid var(--dist-line); border-radius: 10px; background: var(--dist-bg); cursor: pointer; }
+    .dist-formato input { position: absolute; top: 15px; left: 13px; width: 16px !important; height: 16px; }
+    .dist-formato strong { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+    .dist-formato span { display: block; color: var(--dist-muted); font-size: 12.5px; line-height: 1.35; }
+    .dist-formato:has(input:checked) { border-color: var(--dist-accent); background: var(--dist-soft); }
+    .dist-formato:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+    .dist-formato-aviso { display: none; margin: 8px 0 0; color: #9a3412; font-size: 13px; }
+    .dist-formato-aviso.visible { display: block; }
+
+    .dist-check { display: flex; gap: 11px; align-items: flex-start; margin: 0; padding: 12px 14px; border: 1.5px solid var(--dist-line); border-radius: 10px; background: var(--dist-bg); cursor: pointer; }
+    .dist-check + .dist-panel, .dist-panel + .dist-check, .dist-check + .dist-check { margin-top: 10px; }
+    .dist-check input { width: 18px !important; height: 18px; margin-top: 2px !important; flex: 0 0 auto; }
+    .dist-check strong { display: block; font-size: 14px; }
+    .dist-check small { display: block; color: var(--dist-muted); font-size: 13px; line-height: 1.4; }
+    .dist-check:has(input:checked) { border-color: var(--dist-accent); border-bottom-left-radius: 0; border-bottom-right-radius: 0; background: var(--dist-soft); }
+    .dist-panel { display: none; margin-top: -1.5px !important; padding: 14px; border: 1.5px solid var(--dist-accent); border-top: 0; border-radius: 0 0 10px 10px; background: var(--dist-bg); }
+    .dist-panel.visible { display: block; }
+
+    .dist-fila { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--dist-line); }
+    .dist-fila:first-child { border-top: 0; padding-top: 0; }
+    .dist-fila > label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-size: 14px; cursor: pointer; min-width: 140px; }
+    .dist-campo { display: inline-flex; align-items: center; gap: 6px; color: var(--dist-muted); font-size: 13px; }
+    .dist-campo input { width: 76px !important; min-height: 36px; padding: 4px 8px !important; border: 1px solid var(--dist-line); border-radius: 7px; font: inherit; color: inherit; background: transparent; }
+    .dist-link { padding: 0; border: 0; background: none; color: var(--dist-accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; width: auto !important; }
+    .dist-link:hover { text-decoration: underline; }
+
+    .dist-grilla { margin-top: 6px; overflow-x: auto; padding-bottom: 4px; }
+    .dist-grilla table { border-collapse: separate; border-spacing: 5px; margin: -5px; }
+    .dist-grilla th { padding: 0 6px 0 0; color: var(--dist-muted); font-size: 12px; font-weight: 600; text-align: right; white-space: nowrap; }
+    .dist-grilla td.cuenta { padding-left: 4px; color: var(--dist-muted); font-size: 12px; white-space: nowrap; }
+    .dist-celda { min-width: 54px; height: 38px; padding: 0 6px !important; border: 1.5px solid var(--dist-accent); border-radius: 7px; background: var(--dist-soft); color: inherit; font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; width: auto !important; }
+    .dist-celda[aria-pressed="false"] { border-style: dashed; border-color: var(--dist-line); background: transparent; color: var(--dist-muted); font-weight: 400; text-decoration: line-through; }
+    .dist-celda:focus-visible { outline: 2px solid var(--dist-accent); outline-offset: 2px; }
+    .dist-leyenda { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; color: var(--dist-muted); font-size: 12.5px; }
+    .dist-leyenda i { display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; border: 1.5px solid var(--dist-accent); border-radius: 4px; background: var(--dist-soft); }
+    .dist-leyenda i.no { border-style: dashed; border-color: var(--dist-line); background: transparent; }
+    .dist-sub-edificio { margin-top: 8px; padding: 12px; border-radius: 9px; background: rgb(100 116 139 / 6%); width: 100%; }
+
+    .dist-resumen { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 18px; padding: 14px 16px; border: 1px solid #cfe8e0; border-radius: 10px; background: #e8f5f1; color: #0f5f4f; }
+    .dist-resumen .total { font-size: 26px; font-weight: 700; line-height: 1; }
+    .dist-resumen .detalle { font-size: 14px; }
+    .dist-resumen .ejemplo { font-size: 13px; color: #2f5d50; }
+    @media (max-width: 640px) {
+        .dist-formatos { grid-template-columns: 1fr; }
+        .dist-panel { padding: 12px 10px; }
+        .dist-celda { min-width: 0; height: 40px; font-size: 12.5px; }
+        .dist-grilla td.cuenta { display: none; }
+    }
+</style>
+
+<div class="dist" id="dist"
+     data-edificios="{{ form.edificios.id_for_label }}"
+     data-pisos="{{ form.numero_pisos.id_for_label }}"
+     data-viviendas="{{ form.viviendas_por_piso.id_for_label }}">
+    {{ form.distribucion }}
+
+    <div class="dist-bloque">
+        <p class="dist-titulo">Numeración de las unidades</p>
+        <p class="dist-ayuda">Ejemplo con el primer edificio, piso 3, segunda vivienda. Se elige ahora y no se puede cambiar después.</p>
+        <div class="dist-formatos" role="radiogroup" aria-label="Numeración de las unidades">
+            {% with actual=form.formato_numeracion.value|default:"dos_digitos" %}
+            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="dos_digitos" {% if actual == "dos_digitos" %}checked{% endif %}><strong>1-302</strong><span>Edificio, piso y vivienda con dos dígitos</span></label>
+            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="compacto" {% if actual == "compacto" %}checked{% endif %}><strong>1-32</strong><span>Piso y vivienda pegados, lo más corto posible</span></label>
+            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="letra" {% if actual == "letra" %}checked{% endif %}><strong>A-302</strong><span>Edificios con letra: Edificio A, B, C…</span></label>
+            {% endwith %}
+        </div>
+        <p class="dist-formato-aviso" id="distAvisoFormato">La numeración 1-32 solo sirve hasta 9 viviendas por piso: con más, el piso 1 vivienda 11 y el piso 11 vivienda 1 serían iguales.</p>
+        {% for e in form.formato_numeracion.errors %}<p class="dist-formato-aviso visible">{{ e }}</p>{% endfor %}
+    </div>
+
+    <div class="dist-bloque">
+        <p class="dist-titulo">¿Hay casos especiales?</p>
+        <p class="dist-ayuda">Configúralos ahora para no crear unidades que no existen.</p>
+
+        <label class="dist-check"><input type="checkbox" id="distChkSub"><span><strong>Algunos edificios tienen subterráneo</strong><small>Marca cuáles tienen y cuántos estacionamientos hay en cada uno.</small></span></label>
+        <div class="dist-panel" id="distPanelSub"></div>
+
+        <label class="dist-check"><input type="checkbox" id="distChkPisos"><span><strong>Hay pisos con menos unidades</strong><small>Por ejemplo, el primer piso tiene el aseo y la escalera, o el último piso es más chico. Se aplica a todos los edificios.</small></span></label>
+        <div class="dist-panel" id="distPanelPisos"></div>
+
+        <label class="dist-check"><input type="checkbox" id="distChkEd"><span><strong>Algunos edificios son distintos</strong><small>Otra altura, otra cantidad de viviendas por piso o sus propias unidades omitidas.</small></span></label>
+        <div class="dist-panel" id="distPanelEd"></div>
+    </div>
+
+    <div class="dist-resumen" aria-live="polite">
+        <span class="total" id="distTotal">—</span>
+        <span>
+            <span class="detalle" id="distDetalle" style="display:block">Completa edificios, pisos y viviendas por piso para ver cuántas unidades se crearán.</span>
+            <span class="ejemplo" id="distEjemplo" style="display:block"></span>
+        </span>
+    </div>
+</div>
+
+<script>
+(function () {
+    var raiz = document.getElementById("dist");
+    if (!raiz) return;
+    var inpEd = document.getElementById(raiz.dataset.edificios);
+    var inpPi = document.getElementById(raiz.dataset.pisos);
+    var inpVi = document.getElementById(raiz.dataset.viviendas);
+    var oculto = raiz.querySelector('input[type="hidden"]');
+    var chk = { sub: document.getElementById("distChkSub"), pisos: document.getElementById("distChkPisos"), ed: document.getElementById("distChkEd") };
+    var panel = { sub: document.getElementById("distPanelSub"), pisos: document.getElementById("distPanelPisos"), ed: document.getElementById("distPanelEd") };
+    var MAX_VIV = 30;
+
+    // ---------------------------------------------------------------- estado
+    var st = { sub: false, pisos: false, ed: false, omit: {}, edif: {} };
+    try {
+        var previo = oculto.value ? JSON.parse(oculto.value) : null;
+        if (previo && previo.ui) st = Object.assign(st, previo.ui);
+    } catch (e) { /* valor inválido: se parte de cero */ }
+
+    function entero(v) { var n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
+    function base() { return { e: entero(inpEd.value), p: entero(inpPi.value), v: entero(inpVi.value) }; }
+    function baseValida(b) { return b.e >= 1 && b.e <= 99 && b.p >= 2 && b.p <= 20 && b.v >= 1 && b.v <= MAX_VIV; }
+    function edificio(n) {
+        if (!st.edif[n]) st.edif[n] = { subt: false, est: "", distinto: false, pisos: null, viv: null, omit: {} };
+        return st.edif[n];
+    }
+    function formato() { var r = raiz.querySelector('input[type="radio"]:checked'); return r ? r.value : "dos_digitos"; }
+
+    // --------------------------------------------------------- numeración (igual a core/numeracion.py)
+    function letra(n) { var t = ""; while (n > 0) { var r = (n - 1) % 26; t = String.fromCharCode(65 + r) + t; n = Math.floor((n - 1) / 26); } return t; }
+    function etiquetaEd(n) { return formato() === "letra" ? letra(n) : String(n); }
+    function nombreEd(n) { return "Edificio " + etiquetaEd(n); }
+    function numero(ed, piso, pos, viv) {
+        var ancho = String(viv || pos).length;
+        if (formato() !== "compacto") ancho = Math.max(2, ancho);
+        return etiquetaEd(ed) + "-" + piso + String(pos).padStart(ancho, "0");
+    }
+
+    // ------------------------------------------------------------- helpers de omitidas
+    function omitida(omit, piso, pos) { return (omit[piso] || []).indexOf(pos) !== -1; }
+    function alternar(omit, piso, pos) {
+        var l = omit[piso] || [];
+        var i = l.indexOf(pos);
+        if (i === -1) l.push(pos); else l.splice(i, 1);
+        if (l.length) omit[piso] = l; else delete omit[piso];
+    }
+    function limpiar(omit, p, v) {
+        var r = {};
+        Object.keys(omit || {}).forEach(function (k) {
+            var piso = entero(k);
+            var l = (omit[k] || []).filter(function (x) { return x >= 1 && x <= v; });
+            if (piso >= 1 && piso <= p && l.length) r[piso] = l.slice().sort(function (a, b) { return a - b; });
+        });
+        return r;
+    }
+    function contar(p, v, omit) { var t = p * v; Object.keys(omit).forEach(function (k) { t -= omit[k].length; }); return t; }
+    function copia(o) { return JSON.parse(JSON.stringify(o || {})); }
+
+    // Config efectiva de un edificio (la que se va a crear)
+    function conf(n, b) {
+        var e = edificio(n);
+        if (st.ed && e.distinto && e.pisos && e.viv) {
+            return { p: e.pisos, v: e.viv, omit: limpiar(e.omit, e.pisos, e.viv) };
+        }
+        return { p: b.p, v: b.v, omit: st.pisos ? limpiar(st.omit, b.p, b.v) : {} };
+    }
+
+    // ---------------------------------------------------------------- grilla de un edificio
+    function grilla(contenedor, ed, p, v, omit, alCambiar) {
+        var tabla = document.createElement("table");
+        for (var piso = p; piso >= 1; piso--) {
+            var tr = document.createElement("tr");
+            var th = document.createElement("th"); th.scope = "row"; th.textContent = "Piso " + piso; tr.appendChild(th);
+            for (var pos = 1; pos <= v; pos++) {
+                var td = document.createElement("td");
+                var b = document.createElement("button");
+                b.type = "button"; b.className = "dist-celda";
+                var existe = !omitida(omit, piso, pos);
+                b.textContent = numero(ed, piso, pos, v);
+                b.setAttribute("aria-pressed", existe ? "true" : "false");
+                b.title = existe ? "Existe. Toca para quitarla." : "No existe. Toca para agregarla.";
+                b.dataset.piso = piso; b.dataset.pos = pos;
+                b.addEventListener("click", function () {
+                    alternar(omit, entero(this.dataset.piso), entero(this.dataset.pos));
+                    alCambiar();
+                });
+                td.appendChild(b); tr.appendChild(td);
+            }
+            var c = document.createElement("td"); c.className = "cuenta";
+            var n = v - (omit[piso] || []).filter(function (x) { return x <= v; }).length;
+            c.textContent = n + (n === 1 ? " unidad" : " unidades");
+            tr.appendChild(c);
+            tabla.appendChild(tr);
+        }
+        var div = document.createElement("div"); div.className = "dist-grilla"; div.appendChild(tabla);
+        contenedor.appendChild(div);
+    }
+    function leyenda(contenedor) {
+        var d = document.createElement("div"); d.className = "dist-leyenda";
+        d.innerHTML = '<span><i></i>Existe</span><span><i class="no"></i>No existe (no se crea)</span><span>Toca una unidad para quitarla o volver a agregarla.</span>';
+        contenedor.appendChild(d);
+    }
+    function campoNumero(texto, valor, min, max, alCambiar) {
+        var l = document.createElement("label"); l.className = "dist-campo";
+        var i = document.createElement("input"); i.type = "number"; i.min = min; i.max = max; i.value = valor; i.inputMode = "numeric";
+        i.addEventListener("input", function () { alCambiar(i.value); });
+        i.addEventListener("change", function () { pintar(); });
+        l.appendChild(document.createTextNode(texto)); l.appendChild(i);
+        return l;
+    }
+
+    // ---------------------------------------------------------------- paneles
+    function pintarSub(b) {
+        var c = panel.sub; c.innerHTML = "";
+        for (var n = 1; n <= b.e; n++) (function (n) {
+            var e = edificio(n);
+            var fila = document.createElement("div"); fila.className = "dist-fila";
+            var l = document.createElement("label");
+            var x = document.createElement("input"); x.type = "checkbox"; x.checked = !!e.subt;
+            x.addEventListener("change", function () { e.subt = x.checked; pintar(); });
+            l.appendChild(x); l.appendChild(document.createTextNode(nombreEd(n)));
+            fila.appendChild(l);
+            if (e.subt) fila.appendChild(campoNumero("Estacionamientos:", e.est, 0, 999, function (v) { e.est = v; guardar(b); }));
+            c.appendChild(fila);
+        })(n);
+        var acc = document.createElement("div"); acc.className = "dist-fila";
+        var todos = document.createElement("button"); todos.type = "button"; todos.className = "dist-link"; todos.textContent = "Marcar todos";
+        todos.addEventListener("click", function () { for (var n = 1; n <= b.e; n++) edificio(n).subt = true; pintar(); });
+        acc.appendChild(todos); c.appendChild(acc);
+    }
+    function pintarPisos(b) {
+        var c = panel.pisos; c.innerHTML = "";
+        leyenda(c);
+        var nota = document.createElement("p"); nota.className = "dist-ayuda"; nota.style.margin = "0 0 6px";
+        nota.textContent = "Numeración de ejemplo del " + nombreEd(1) + ". Aplica a todos los edificios que no marques como distintos.";
+        c.appendChild(nota);
+        grilla(c, 1, b.p, b.v, st.omit, pintar);
+    }
+    function pintarEd(b) {
+        var c = panel.ed; c.innerHTML = "";
+        for (var n = 1; n <= b.e; n++) (function (n) {
+            var e = edificio(n);
+            var fila = document.createElement("div"); fila.className = "dist-fila";
+            var l = document.createElement("label");
+            var x = document.createElement("input"); x.type = "checkbox"; x.checked = !!e.distinto;
+            x.addEventListener("change", function () {
+                e.distinto = x.checked;
+                if (x.checked && !e.pisos) { e.pisos = b.p; e.viv = b.v; e.omit = st.pisos ? copia(st.omit) : {}; }
+                pintar();
+            });
+            l.appendChild(x); l.appendChild(document.createTextNode(nombreEd(n) + " es distinto"));
+            fila.appendChild(l);
+            if (e.distinto) {
+                var cf = conf(n, b);
+                var resumen = document.createElement("span"); resumen.className = "dist-campo";
+                resumen.textContent = contar(cf.p, cf.v, cf.omit) + " unidades";
+                fila.appendChild(resumen);
+                var sub = document.createElement("div"); sub.className = "dist-sub-edificio";
+                var campos = document.createElement("div"); campos.style.cssText = "display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px";
+                campos.appendChild(campoNumero("Pisos:", e.pisos, 2, 20, function (v) { e.pisos = entero(v); guardar(b); }));
+                campos.appendChild(campoNumero("Viviendas por piso:", e.viv, 1, MAX_VIV, function (v) { e.viv = entero(v); revisarFormato(b); guardar(b); }));
+                sub.appendChild(campos);
+                if (e.pisos >= 2 && e.pisos <= 20 && e.viv >= 1 && e.viv <= MAX_VIV) {
+                    e.omit = limpiar(e.omit, e.pisos, e.viv);
+                    grilla(sub, n, e.pisos, e.viv, e.omit, pintar);
+                } else {
+                    var aviso = document.createElement("p"); aviso.className = "dist-ayuda"; aviso.style.margin = "0";
+                    aviso.textContent = "Pisos entre 2 y 20, y viviendas por piso entre 1 y " + MAX_VIV + ".";
+                    sub.appendChild(aviso);
+                }
+                fila.appendChild(sub);
+            }
+            c.appendChild(fila);
+        })(n);
+    }
+
+    // ---------------------------------------------------------------- guardar + resumen
+    function guardar(b) {
+        var out = { ui: st, omitidas: {}, edificios: {} };
+        if (baseValida(b)) {
+            if (st.pisos) out.omitidas = limpiar(st.omit, b.p, b.v);
+            for (var n = 1; n <= b.e; n++) {
+                var e = edificio(n);
+                var d = {};
+                if (st.sub && e.subt) { d.subterraneo = true; d.estacionamientos = entero(e.est); }
+                if (st.ed && e.distinto) { d.distinto = true; d.pisos = e.pisos; d.viviendas = e.viv; d.omitidas = limpiar(e.omit, e.pisos, e.viv); }
+                if (Object.keys(d).length) out.edificios[n] = d;
+            }
+        }
+        oculto.value = JSON.stringify(out);
+        resumen(b);
+    }
+    function resumen(b) {
+        var total = document.getElementById("distTotal"), det = document.getElementById("distDetalle"), ej = document.getElementById("distEjemplo");
+        if (!baseValida(b)) {
+            total.textContent = "—";
+            det.textContent = "Completa edificios, pisos (2 a 20) y viviendas por piso (1 a " + MAX_VIV + ") para ver cuántas unidades se crearán.";
+            ej.textContent = ""; return;
+        }
+        var t = 0, est = 0, vacios = [];
+        for (var n = 1; n <= b.e; n++) {
+            var cf = conf(n, b), u = contar(cf.p, cf.v, cf.omit);
+            t += u; if (u < 1) vacios.push(nombreEd(n));
+            var e = edificio(n); if (st.sub && e.subt) est += entero(e.est);
+        }
+        total.textContent = t.toLocaleString("es-CL");
+        det.textContent = "unidades en " + b.e + " edificio" + (b.e > 1 ? "s" : "") + (est ? " · " + est + " estacionamientos en subterráneo" : "") + ".";
+        if (vacios.length) { ej.textContent = "Ojo: " + vacios.join(", ") + " quedó sin unidades."; return; }
+        // Primeras dos unidades que existen en el primer edificio y la última del último
+        function existentes(n) {
+            var cf = conf(n, b), l = [];
+            for (var pi = 1; pi <= cf.p; pi++) for (var po = 1; po <= cf.v; po++) if (!omitida(cf.omit, pi, po)) l.push(numero(n, pi, po, cf.v));
+            return l;
+        }
+        var primeras = existentes(1), ultimas = existentes(b.e);
+        ej.textContent = "Numeración: " + primeras.slice(0, 2).join(", ") + " … hasta " + ultimas[ultimas.length - 1] + ".";
+    }
+    // Con más de 9 viviendas por piso (en cualquier edificio) no se permite 1-32
+    function revisarFormato(b) {
+        var max = b.v;
+        if (st.ed) for (var n = 1; n <= b.e; n++) { var e = edificio(n); if (e.distinto && e.viv) max = Math.max(max, e.viv); }
+        var compacto = raiz.querySelector('input[type="radio"][value="compacto"]');
+        var bloquear = max > 9;
+        compacto.disabled = bloquear;
+        document.getElementById("distAvisoFormato").classList.toggle("visible", bloquear);
+        if (bloquear && compacto.checked) raiz.querySelector('input[type="radio"][value="dos_digitos"]').checked = true;
+    }
+
+    function pintar() {
+        var b = base();
+        revisarFormato(b);
+        ["sub", "pisos", "ed"].forEach(function (k) {
+            chk[k].checked = !!st[k];
+            panel[k].classList.toggle("visible", !!st[k] && baseValida(b));
+        });
+        if (baseValida(b)) {
+            if (st.sub) pintarSub(b);
+            if (st.pisos) { st.omit = limpiar(st.omit, b.p, b.v); pintarPisos(b); }
+            if (st.ed) pintarEd(b);
+        }
+        guardar(b);
+    }
+
+    ["sub", "pisos", "ed"].forEach(function (k) {
+        chk[k].addEventListener("change", function () {
+            st[k] = chk[k].checked;
+            if (st[k] && !baseValida(base())) inpPi.focus();
+            pintar();
+        });
+    });
+    [inpEd, inpPi, inpVi].forEach(function (i) { if (i) i.addEventListener("input", pintar); });
+    raiz.querySelectorAll('input[type="radio"]').forEach(function (r) { r.addEventListener("change", pintar); });
+    pintar();
+})();
+</script>

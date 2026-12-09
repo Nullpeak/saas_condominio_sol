@@ -1,3 +1,5 @@
+import json
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -13,7 +15,12 @@ from core.validators import (
     validar_telefono,
 )
 
+from core import numeracion
+
 from .ciudades import ciudades_chile
+
+MAX_VIVIENDAS_POR_PISO = 30
+MAX_ESTACIONAMIENTOS = 999
 
 
 class SuperUsuarioForm(forms.Form):
@@ -91,7 +98,15 @@ class CondominioForm(forms.Form):
     )
     edificios = forms.IntegerField(label="Cantidad de edificios", min_value=1, initial=1)
     numero_pisos = forms.IntegerField(label="Pisos por edificio", min_value=2, max_value=20)
-    viviendas_por_piso = forms.IntegerField(label="Viviendas por piso", min_value=1)
+    viviendas_por_piso = forms.IntegerField(label="Viviendas por piso", min_value=1, max_value=MAX_VIVIENDAS_POR_PISO)
+    # Cómo se numeran las unidades. Si no llega (formularios antiguos), se usa el formato compacto.
+    formato_numeracion = forms.ChoiceField(
+        label="Numeración de las unidades", choices=numeracion.FORMATOS, required=False,
+        initial=numeracion.DOS_DIGITOS, widget=forms.RadioSelect,
+    )
+    # JSON que arma la interfaz (subterráneos, pisos con menos unidades y edificios distintos).
+    # Vacío = todos los edificios iguales, como antes. Ver _plan_edificios().
+    distribucion = forms.CharField(required=False, widget=forms.HiddenInput)
     estimado_personas_departamento = forms.IntegerField(
         label="Estimado de personas por departamento (opcional)",
         min_value=1, max_value=20, required=False,
@@ -101,6 +116,99 @@ class CondominioForm(forms.Form):
 
     # Sugerencias para el campo ciudad (el template las dibuja como <datalist>).
     ciudades_sugeridas = ciudades_chile()
+
+    def clean(self):
+        datos = super().clean()
+        elegido = datos.get("formato_numeracion")
+        datos["formato_numeracion"] = elegido or numeracion.COMPACTO
+        if all(datos.get(c) for c in ("edificios", "numero_pisos", "viviendas_por_piso")):
+            try:
+                datos["plan_edificios"] = self._plan_edificios(datos)
+            except forms.ValidationError as error:
+                self.add_error(None, error)
+                return datos
+            mas_viviendas = max(p["viviendas_por_piso"] for p in datos["plan_edificios"])
+            if mas_viviendas > numeracion.MAX_VIVIENDAS_COMPACTO:
+                if not elegido:
+                    # Formularios antiguos sin formato: se usa el de dos dígitos en vez de fallar.
+                    datos["formato_numeracion"] = numeracion.DOS_DIGITOS
+                elif elegido == numeracion.COMPACTO:
+                    self.add_error("formato_numeracion", (
+                        f"Con más de {numeracion.MAX_VIVIENDAS_COMPACTO} viviendas por piso no se puede usar "
+                        "la numeración 1-32 (el piso 1 vivienda 11 y el piso 11 vivienda 1 serían iguales). "
+                        "Elige 1-302 o A-302."
+                    ))
+        return datos
+
+    @staticmethod
+    def _omitidas(valor, pisos, viviendas, nombre):
+        """Valida {"piso": [posiciones]} y lo deja limpio: solo pisos y posiciones que existen."""
+        if not valor:
+            return {}
+        if not isinstance(valor, dict):
+            raise forms.ValidationError(f"La distribución de {nombre} no es válida.")
+        limpio = {}
+        for piso_txt, posiciones in valor.items():
+            try:
+                piso = int(piso_txt)
+                posiciones = sorted({int(p) for p in posiciones})
+            except (TypeError, ValueError):
+                raise forms.ValidationError(f"La distribución de {nombre} no es válida.")
+            posiciones = [p for p in posiciones if 1 <= p <= viviendas]
+            if 1 <= piso <= pisos and posiciones:
+                limpio[str(piso)] = posiciones
+        return limpio
+
+    def _plan_edificios(self, datos):
+        """
+        Devuelve una lista con la configuración de cada edificio:
+        {numero, numero_pisos, viviendas_por_piso, posiciones_omitidas, subterraneo, estacionamientos}.
+        """
+        texto = (datos.get("distribucion") or "").strip()
+        try:
+            dist = json.loads(texto) if texto else {}
+        except ValueError:
+            raise forms.ValidationError("No se pudo leer la distribución de los edificios. Vuelve a intentarlo.")
+        if not isinstance(dist, dict):
+            dist = {}
+        pisos, viviendas = datos["numero_pisos"], datos["viviendas_por_piso"]
+        generales = self._omitidas(dist.get("omitidas"), pisos, viviendas, "los pisos")
+        por_edificio = dist.get("edificios") if isinstance(dist.get("edificios"), dict) else {}
+        etiqueta = lambda n: numeracion.nombre_edificio(n, datos.get("formato_numeracion"))
+
+        plan = []
+        for numero in range(1, datos["edificios"] + 1):
+            conf = por_edificio.get(str(numero)) or {}
+            if not isinstance(conf, dict):
+                conf = {}
+            if conf.get("distinto"):
+                try:
+                    p_ed, v_ed = int(conf.get("pisos")), int(conf.get("viviendas"))
+                except (TypeError, ValueError):
+                    raise forms.ValidationError(f"{etiqueta(numero)}: indica sus pisos y viviendas por piso.")
+                if not 2 <= p_ed <= 20:
+                    raise forms.ValidationError(f"{etiqueta(numero)}: los pisos deben estar entre 2 y 20.")
+                if not 1 <= v_ed <= MAX_VIVIENDAS_POR_PISO:
+                    raise forms.ValidationError(f"{etiqueta(numero)}: las viviendas por piso deben estar entre 1 y {MAX_VIVIENDAS_POR_PISO}.")
+                omitidas = self._omitidas(conf.get("omitidas"), p_ed, v_ed, etiqueta(numero))
+            else:
+                p_ed, v_ed, omitidas = pisos, viviendas, generales
+            subterraneo = bool(conf.get("subterraneo"))
+            try:
+                estacionamientos = int(conf.get("estacionamientos") or 0) if subterraneo else 0
+            except (TypeError, ValueError):
+                raise forms.ValidationError(f"{etiqueta(numero)}: la cantidad de estacionamientos no es válida.")
+            if not 0 <= estacionamientos <= MAX_ESTACIONAMIENTOS:
+                raise forms.ValidationError(f"{etiqueta(numero)}: los estacionamientos deben estar entre 0 y {MAX_ESTACIONAMIENTOS}.")
+            total = p_ed * v_ed - sum(len(v) for v in omitidas.values())
+            if total < 1:
+                raise forms.ValidationError(f"{etiqueta(numero)} quedó sin unidades: deja al menos una.")
+            plan.append({
+                "numero": numero, "numero_pisos": p_ed, "viviendas_por_piso": v_ed,
+                "posiciones_omitidas": omitidas, "subterraneo": subterraneo,
+                "estacionamientos": estacionamientos, "unidades": total,
+            })
+        return plan
 
     def clean_ciudad(self):
         # Si coincide con una ciudad de la lista, se usa su nombre exacto;

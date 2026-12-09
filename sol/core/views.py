@@ -34,6 +34,7 @@ from .paginacion import paginar
 from invitaciones.models import Invitacion
 
 from .validators import *
+from .numeracion import COMPACTO, MAX_VIVIENDAS_COMPACTO, nombre_edificio
 from .models import *
 from .forms import FormularioContacto
 
@@ -1692,10 +1693,12 @@ def condominio_crear(request):
             condominio = crear_condominio(form.cleaned_data)
             if es_administrador(usuario_actual):
                 usuario_actual.condominios_administrados.add(condominio)
-        total = condominio.edificios * form.cleaned_data["numero_pisos"] * form.cleaned_data["viviendas_por_piso"]
+        total = Unidad.objects.filter(edificio__condominio=condominio).count()
+        estacionamientos = condominio.estacionamientos.count()
         messages.success(
             request,
-            f"Se creó «{condominio.nombre}» con {condominio.edificios} edificio(s) y {total} unidades.",
+            f"Se creó «{condominio.nombre}» con {condominio.edificios} edificio(s) y {total} unidades"
+            + (f", además de {estacionamientos} estacionamientos en subterráneo." if estacionamientos else "."),
         )
         return redirect("edificios_lista", condominio_id=condominio.pk)
 
@@ -1828,7 +1831,7 @@ def condominio_editar(request, condominio_id):
                         Edificio.objects.create(
                             condominio=condominio,
                             numero=numero,
-                            nombre=f"Edificio {numero}",
+                            nombre=nombre_edificio(numero, condominio.formato_numeracion),
                         )
 
                 condominio.nombre = nombre
@@ -1966,6 +1969,16 @@ def edificio_editar(request, edificio_id):
             viviendas = None
             errores.append(
                 "La cantidad de viviendas no es válida."
+            )
+
+        if (
+            viviendas
+            and viviendas > MAX_VIVIENDAS_COMPACTO
+            and edificio.condominio.formato_numeracion == COMPACTO
+        ):
+            errores.append(
+                f"Este condominio usa la numeración 1-32, que admite hasta {MAX_VIVIENDAS_COMPACTO} "
+                "viviendas por piso: con más, dos unidades podrían quedar con el mismo número."
             )
 
         if not errores:

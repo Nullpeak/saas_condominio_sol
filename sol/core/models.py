@@ -10,6 +10,7 @@ from django.core.files.base import ContentFile
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
+from . import numeracion
 from .validators import (
     formatear_rut, normalizar_email, normalizar_espacios, normalizar_nombre_propio, normalizar_patente, validar_imagen,
     validar_rut,
@@ -74,6 +75,10 @@ class Condominio(models.Model):
     )
     fundamento_tasa_mora = models.CharField(max_length=180, blank=True)
     # Referencia, no un límite: sirve para avisar cuando una unidad informa muchas más personas.
+    # Cómo se numeran edificios y unidades (ver core/numeracion.py). Se elige al crear el condominio.
+    formato_numeracion = models.CharField(
+        max_length=12, choices=numeracion.FORMATOS, default=numeracion.COMPACTO,
+    )
     estimado_personas_departamento = models.PositiveSmallIntegerField(
         "Estimado de personas por departamento",
         null=True, blank=True,
@@ -99,7 +104,7 @@ class Condominio(models.Model):
             if es_nuevo:
                 Edificio.objects.bulk_create(
                     [
-                        Edificio(condominio=self, numero=i, nombre=f"Edificio {i}")
+                        Edificio(condominio=self, numero=i, nombre=numeracion.nombre_edificio(i, self.formato_numeracion))
                         for i in range(1, self.edificios + 1)
                     ]
                 )
@@ -112,6 +117,10 @@ class Edificio(models.Model):
     numero_pisos = models.PositiveSmallIntegerField(null=True,blank=True,validators=[MinValueValidator(2), MaxValueValidator(20)],)
     viviendas_por_piso = models.PositiveSmallIntegerField(null=True,blank=True,validators=[MinValueValidator(1)],)
     subterraneo = models.BooleanField(default=False)
+    # Posiciones que no existen en cada piso, ej. {"1": [2, 3]}: el piso 1 no tiene las
+    # posiciones 2 y 3 (aseo, escalera, la parte de arriba de un dúplex...). Así esas
+    # unidades nunca se crean, ni al generar ni al cambiar pisos/viviendas después.
+    posiciones_omitidas = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "edificio"
@@ -122,6 +131,22 @@ class Edificio(models.Model):
 
     def __str__(self):
         return f"{self.nombre} - {self.condominio}"
+
+    def posiciones_validas(self):
+        """(piso, posición) de todas las unidades que deben existir según la configuración."""
+        if not self.numero_pisos or not self.viviendas_por_piso:
+            return set()
+        omitidas = self.posiciones_omitidas or {}
+        return {
+            (piso, posicion)
+            for piso in range(1, self.numero_pisos + 1)
+            for posicion in range(1, self.viviendas_por_piso + 1)
+            if posicion not in set(omitidas.get(str(piso), ()))
+        }
+
+    def numero_para(self, piso, posicion):
+        formato = self.condominio.formato_numeracion if self.condominio_id else numeracion.COMPACTO
+        return numeracion.numero_unidad(formato, self.numero, piso, posicion, self.viviendas_por_piso)
 
     def save(self, *args, **kwargs):
         with transaction.atomic():
@@ -151,7 +176,8 @@ class Edificio(models.Model):
         apagadas = self.unidades.filter(desactivada_por_edificio=True)
         dentro = apagadas
         if self.numero_pisos and self.viviendas_por_piso:
-            dentro = apagadas.filter(piso__lte=self.numero_pisos, posicion__lte=self.viviendas_por_piso)
+            validas = self.posiciones_validas()
+            dentro = apagadas.filter(pk__in=[u.pk for u in apagadas if (u.piso, u.posicion) in validas])
         reactivadas = dentro.update(activo=True, desactivada_por_edificio=False)
         apagadas.update(desactivada_por_edificio=False)  # las que quedaron fuera de la configuración siguen inactivas
         return reactivadas
@@ -163,13 +189,11 @@ class Edificio(models.Model):
 
         existentes = list(self.unidades.all())
         posiciones_existentes = {(unidad.piso, unidad.posicion) for unidad in existentes}
+        validas = self.posiciones_validas()
         desactivar = [
             unidad.pk
             for unidad in existentes
-            if unidad.activo and (
-                unidad.piso > self.numero_pisos
-                or unidad.posicion > self.viviendas_por_piso
-            )
+            if unidad.activo and (unidad.piso, unidad.posicion) not in validas
         ]
         if desactivar:
             self.unidades.filter(pk__in=desactivar).update(activo=False)
@@ -183,8 +207,7 @@ class Edificio(models.Model):
                 unidad.pk
                 for unidad in existentes
                 if not unidad.activo
-                and unidad.piso <= self.numero_pisos
-                and unidad.posicion <= self.viviendas_por_piso
+                and (unidad.piso, unidad.posicion) in validas
                 and (
                     unidad.piso > pisos_anteriores
                     or unidad.posicion > viviendas_anteriores
@@ -193,16 +216,14 @@ class Edificio(models.Model):
             if reactivar:
                 self.unidades.filter(pk__in=reactivar).update(activo=True)
 
-        ancho = len(str(self.viviendas_por_piso))
         nuevas = [
             Unidad(
                 edificio=self,
                 piso=piso,
                 posicion=posicion,
-                numero_unidad=f"{self.numero}-{piso}{posicion:0{ancho}d}",
+                numero_unidad=self.numero_para(piso, posicion),
             )
-            for piso in range(1, self.numero_pisos + 1)
-            for posicion in range(1, self.viviendas_por_piso + 1)
+            for piso, posicion in sorted(validas)
             if (piso, posicion) not in posiciones_existentes
         ]
         if nuevas:
@@ -210,17 +231,15 @@ class Edificio(models.Model):
         return len(nuevas), len(desactivar), len(reactivar)
 
     def generar_unidades(self):
-        ancho = len(str(self.viviendas_por_piso))
         Unidad.objects.bulk_create(
             [
                 Unidad(
                     edificio=self,
                     piso=piso,
                     posicion=pos,
-                    numero_unidad=f"{self.numero}-{piso}{pos:0{ancho}d}",
+                    numero_unidad=self.numero_para(piso, pos),
                 )
-                for piso in range(1, self.numero_pisos + 1)
-                for pos in range(1, self.viviendas_por_piso + 1)
+                for piso, pos in sorted(self.posiciones_validas())
             ]
         )
 #
@@ -664,10 +683,6 @@ class EspacioEstacionamiento(models.Model):
         if self.tipo == self.Tipo.VISITA and self.unidad_id:
             raise ValidationError(
                 "Un estacionamiento de visita no puede tener unidad asignada."
-            )
-        if self.tipo == self.Tipo.RESIDENTE and not self.unidad_id:
-            raise ValidationError(
-                "Un estacionamiento de residente debe tener una unidad asignada."
             )
 
 

@@ -12,10 +12,6 @@
     .nc-campo .opcional { font-weight: 400; color: #6b7280; }
     .nc-campo .form-text { color: #64748b; }
     .nc-campo .invalid-feedback { display: block; }
-    .nc-resumen { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 16px; padding: 14px 16px; border: 1px solid #cfe8e0; border-radius: 10px; background: #e8f5f1; color: #0f5f4f; }
-    .nc-resumen .total { font-size: 26px; font-weight: 700; line-height: 1; }
-    .nc-resumen .detalle { font-size: 14px; }
-    .nc-resumen .ejemplo { font-size: 13px; color: #2f5d50; }
 </style>
 {% endblock %}
 
@@ -42,19 +38,13 @@
 
     <section class="card-custom nc-seccion">
         <h2>Edificios y unidades</h2>
-        <p>Todos los edificios parten con la misma cantidad de pisos y viviendas. Después puedes ajustar cada edificio por separado en «Condominios y edificios».</p>
+        <p>Indica la configuración más común. Si hay subterráneos, pisos con menos unidades o edificios distintos, márcalo abajo y se crea todo de una vez.</p>
         <div class="row g-3">
             {% include "core/condominios/_campo_condominio.html" with campo=form.edificios col="col-md-4" %}
             {% include "core/condominios/_campo_condominio.html" with campo=form.numero_pisos col="col-md-4" ayuda="Entre 2 y 20." %}
             {% include "core/condominios/_campo_condominio.html" with campo=form.viviendas_por_piso col="col-md-4" %}
         </div>
-        <div class="nc-resumen" id="ncResumen" aria-live="polite">
-            <span class="total" id="ncTotal">—</span>
-            <span>
-                <span class="detalle d-block" id="ncDetalle">Completa los tres campos para ver cuántas unidades se crearán.</span>
-                <span class="ejemplo d-block" id="ncEjemplo"></span>
-            </span>
-        </div>
+        {% include "core/condominios/_distribucion.html" with form=form %}
     </section>
 
     <section class="card-custom nc-seccion">
@@ -71,41 +61,4 @@
         <a href="{% url 'condominios_lista' %}" class="button button-secondary">Cancelar</a>
     </div>
 </form>
-{% endblock %}
-
-{% block extra_js %}
-<script>
-(function () {
-    // Resumen en vivo: cuántas unidades se van a crear y cómo se numeran
-    var edificios = document.getElementById("{{ form.edificios.id_for_label }}");
-    var pisos = document.getElementById("{{ form.numero_pisos.id_for_label }}");
-    var viviendas = document.getElementById("{{ form.viviendas_por_piso.id_for_label }}");
-    var total = document.getElementById("ncTotal");
-    var detalle = document.getElementById("ncDetalle");
-    var ejemplo = document.getElementById("ncEjemplo");
-
-    function entero(input) { var n = parseInt(input.value, 10); return isNaN(n) ? 0 : n; }
-
-    function actualizar() {
-        var e = entero(edificios), p = entero(pisos), v = entero(viviendas);
-        if (e < 1 || p < 2 || p > 20 || v < 1) {
-            total.textContent = "—";
-            detalle.textContent = "Completa los tres campos para ver cuántas unidades se crearán.";
-            ejemplo.textContent = "";
-            return;
-        }
-        var porEdificio = p * v;
-        total.textContent = (e * porEdificio).toLocaleString("es-CL");
-        detalle.textContent = "unidades en total: " + e + " edificio" + (e > 1 ? "s" : "") +
-            " × " + p + " pisos × " + v + " vivienda" + (v > 1 ? "s" : "") + " por piso (" + porEdificio + " por edificio).";
-        // Misma numeración que genera el sistema: <edificio>-<piso><posición>
-        var ancho = String(v).length;
-        function num(ed, pi, po) { return ed + "-" + pi + String(po).padStart(ancho, "0"); }
-        ejemplo.textContent = "Numeración: " + num(1, 1, 1) + ", " + num(1, 1, Math.min(2, v)) + " … hasta " + num(e, p, v) + ".";
-    }
-
-    [edificios, pisos, viviendas].forEach(function (i) { if (i) i.addEventListener("input", actualizar); });
-    actualizar();
-})();
-</script>
 {% endblock %}

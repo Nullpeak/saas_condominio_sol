@@ -9,7 +9,8 @@ from django.db import transaction
 
 from launch.ciudades import ciudades_chile
 
-from .models import Ciudad, Condominio
+from . import numeracion
+from .models import Ciudad, Condominio, EspacioEstacionamiento
 
 
 @transaction.atomic
@@ -17,7 +18,11 @@ def crear_condominio(datos):
     """
     `datos` es el cleaned_data de launch.forms.CondominioForm:
     nombre, direccion, ciudad, edificios, numero_pisos, viviendas_por_piso,
-    portada (opcional) y estimado_personas_departamento (opcional).
+    formato_numeracion, plan_edificios, portada (opcional) y
+    estimado_personas_departamento (opcional).
+
+    `plan_edificios` trae la configuración de cada edificio (pisos, viviendas, posiciones
+    que no existen, subterráneo y estacionamientos). Si no viene, todos quedan iguales.
     """
     # La tabla Ciudad se completa con las ciudades de Chile; si escribieron una que
     # no está en la lista (una comuna, por ejemplo), se crea.
@@ -31,13 +36,30 @@ def crear_condominio(datos):
         direccion=datos["direccion"],
         ciudad=ciudad,
         edificios=datos["edificios"],  # Condominio.save() crea los Edificio vacíos
+        formato_numeracion=datos.get("formato_numeracion") or numeracion.COMPACTO,
         portada=datos.get("portada") or "",
         estimado_personas_departamento=datos.get("estimado_personas_departamento"),
     )
-    # A cada edificio se le asignan pisos y viviendas por piso; al guardarlo,
-    # Edificio.save() genera sus unidades (1-101, 1-102, ...).
-    for edificio in condominio.edificios_set.all():
-        edificio.numero_pisos = datos["numero_pisos"]
-        edificio.viviendas_por_piso = datos["viviendas_por_piso"]
+    plan = {p["numero"]: p for p in datos.get("plan_edificios") or []}
+    siguiente_estacionamiento = 1
+    # A cada edificio se le asigna su configuración; al guardarlo, Edificio.save()
+    # genera solo las unidades que existen (sin las posiciones omitidas).
+    for edificio in condominio.edificios_set.order_by("numero"):
+        conf = plan.get(edificio.numero, {})
+        edificio.numero_pisos = conf.get("numero_pisos", datos["numero_pisos"])
+        edificio.viviendas_por_piso = conf.get("viviendas_por_piso", datos["viviendas_por_piso"])
+        edificio.posiciones_omitidas = conf.get("posiciones_omitidas", {})
+        edificio.subterraneo = conf.get("subterraneo", False)
         edificio.save()
+        cantidad = conf.get("estacionamientos", 0)
+        if cantidad:
+            EspacioEstacionamiento.objects.bulk_create([
+                EspacioEstacionamiento(
+                    condominio=condominio, edificio=edificio, subterraneo=True,
+                    tipo=EspacioEstacionamiento.Tipo.RESIDENTE,  # sin asignar: se asignan después
+                    numero=f"E-{n:03d}",
+                )
+                for n in range(siguiente_estacionamiento, siguiente_estacionamiento + cantidad)
+            ])
+            siguiente_estacionamiento += cantidad
     return condominio

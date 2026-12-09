@@ -79,13 +79,18 @@
     <fieldset>
       <legend>Condominio</legend>
       {% for field in condo_form %}
+        {% if field.name == "formato_numeracion" %}
+        {% include "core/condominios/_distribucion.html" with form=condo_form %}
+        {% elif field.name != "distribucion" %}
         <div class="field">
           <label for="{{ field.id_for_label }}">{{ field.label }}</label>
           {{ field }}
           {% if field.help_text %}<p class="note" style="text-align:left">{{ field.help_text }}</p>{% endif %}
           {% for e in field.errors %}<p class="error">{{ e }}</p>{% endfor %}
         </div>
+        {% endif %}
       {% endfor %}
+      {% for e in condo_form.non_field_errors %}<p class="error">{{ e }}</p>{% endfor %}
       <datalist id="lista-ciudades">
         {% for ciudad in condo_form.ciudades_sugeridas %}<option value="{{ ciudad }}">{% endfor %}
       </datalist>
