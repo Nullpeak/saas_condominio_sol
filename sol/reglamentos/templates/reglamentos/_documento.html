@@ -1,0 +1,83 @@
+{# Muestra un reglamento: índice por títulos y artículos, buscador y texto. Parámetros: bloques, indice #}
+<div class="rg-doc">
+    <nav class="rg-indice" aria-label="Índice del reglamento">
+        {% if indice %}
+        <details open id="rgIndiceDetalles">
+            <summary>Índice ({{ indice|length }})</summary>
+            <div>
+                <h2>Índice</h2>
+                {% for b in indice %}<a href="#{{ b.id }}" class="{{ b.tipo }}">{% if b.tipo == "articulo" %}{{ b.encabezado }}{% if b.texto %} · {{ b.texto|truncatechars:42 }}{% endif %}{% else %}{{ b.texto }}{% endif %}</a>{% endfor %}
+            </div>
+        </details>
+        {% else %}
+        <h2>Índice</h2>
+        <p class="mb-0" style="font-size:13px;color:#64748b;">El índice se arma solo cuando el texto tiene líneas como «TÍTULO I» o «Artículo 1».</p>
+        {% endif %}
+    </nav>
+
+    <article class="rg-texto" id="rgTexto">
+        <div class="rg-buscar">
+            <input type="search" class="form-control" id="rgBuscar" placeholder="Buscar en el reglamento (ej.: mascotas, ruidos, quincho)" aria-label="Buscar en el reglamento">
+            <span id="rgResultado" aria-live="polite"></span>
+        </div>
+        <div id="rgContenido">
+        {% for b in bloques %}
+            {% if b.tipo == "titulo" %}<h2 id="{{ b.id }}">{{ b.texto }}</h2>
+            {% elif b.tipo == "articulo" %}<h3 id="{{ b.id }}">{{ b.encabezado }}</h3>{% if b.texto %}<p>{{ b.texto }}</p>{% endif %}
+            {% else %}<p>{{ b.texto }}</p>{% endif %}
+        {% endfor %}
+        </div>
+    </article>
+</div>
+
+<script>
+(function () {
+    var entrada = document.getElementById("rgBuscar");
+    var contenido = document.getElementById("rgContenido");
+    var resultado = document.getElementById("rgResultado");
+    if (!entrada || !contenido) return;
+    var original = contenido.innerHTML;
+    var marcas = [], actual = -1, temporizador;
+
+    function normalizar(t) { return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+
+    function buscar() {
+        contenido.innerHTML = original;
+        marcas = []; actual = -1;
+        var termino = normalizar(entrada.value.trim());
+        if (termino.length < 2) { resultado.textContent = ""; return; }
+        // Recorre solo los nodos de texto para no romper el HTML; ignora tildes y mayúsculas
+        var caminante = document.createTreeWalker(contenido, NodeFilter.SHOW_TEXT);
+        var nodos = []; while (caminante.nextNode()) nodos.push(caminante.currentNode);
+        nodos.forEach(function (nodo) {
+            var texto = nodo.nodeValue, norm = normalizar(texto), desde = 0, i, frag = null;
+            while ((i = norm.indexOf(termino, desde)) !== -1) {
+                frag = frag || document.createDocumentFragment();
+                frag.appendChild(document.createTextNode(texto.slice(desde, i)));
+                var m = document.createElement("mark"); m.textContent = texto.slice(i, i + termino.length);
+                frag.appendChild(m); marcas.push(m);
+                desde = i + termino.length;
+            }
+            if (frag) { frag.appendChild(document.createTextNode(texto.slice(desde))); nodo.parentNode.replaceChild(frag, nodo); }
+        });
+        resultado.textContent = marcas.length ? marcas.length + (marcas.length === 1 ? " resultado · Enter para ir" : " resultados · Enter para el siguiente") : "Sin resultados";
+        if (marcas.length) siguiente();
+    }
+    function siguiente() {
+        if (!marcas.length) return;
+        if (actual >= 0) marcas[actual].classList.remove("actual");
+        actual = (actual + 1) % marcas.length;
+        marcas[actual].classList.add("actual");
+        marcas[actual].scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    entrada.addEventListener("input", function () { clearTimeout(temporizador); temporizador = setTimeout(buscar, 200); });
+    entrada.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); siguiente(); } });
+
+    // En celular el índice parte cerrado y se cierra al elegir un artículo
+    var detalles = document.getElementById("rgIndiceDetalles");
+    if (detalles && window.matchMedia("(max-width: 960px)").matches) {
+        detalles.open = false;
+        detalles.addEventListener("click", function (e) { if (e.target.closest("a")) detalles.open = false; });
+    }
+})();
+</script>

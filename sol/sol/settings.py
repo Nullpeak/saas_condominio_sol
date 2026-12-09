@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'invitaciones',
     'mantenimientos',
     'gastos_comunes',
+    'reglamentos',
     'notis',
 ]
 

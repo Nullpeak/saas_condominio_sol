@@ -302,6 +302,7 @@ urlpatterns = [
     path("launch/", include("launch.urls")),
     path("", include("invitaciones.urls")),
     path("notificaciones/", include("notis.urls")),
+    path("reglamento/", include("reglamentos.urls")),
 ]
 
 

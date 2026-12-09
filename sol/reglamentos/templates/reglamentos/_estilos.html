@@ -1,0 +1,65 @@
+<style>
+    .rg-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    .rg-head h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; }
+    .rg-head p { margin: 0; color: #64748b; }
+    .rg-volver { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #64748b; font-size: 13px; text-decoration: none; }
+    .rg-volver:hover { color: var(--cad-green); }
+    .rg-selector { display: flex; align-items: center; gap: 8px; }
+    .rg-selector select { min-width: 220px; }
+
+    .rg-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; border-bottom: 1px solid #e2e8f0; }
+    .rg-tab { padding: 9px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: #475569; font-size: 14px; font-weight: 600; text-decoration: none; }
+    .rg-tab:hover { color: var(--cad-green); }
+    .rg-tab.activa { border-bottom-color: var(--cad-green); color: var(--cad-green); }
+    .rg-tab-agregar { margin-left: auto; align-self: center; }
+
+    .rg-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; padding: 12px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; font-size: 13.5px; color: #475569; }
+    .rg-meta strong { color: #1f2937; }
+    .rg-meta .rg-nota { display: block; margin-top: 2px; color: #64748b; }
+    .rg-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+    .rg-acciones .button { min-height: 36px; padding: 7px 12px; font-size: 13.5px; }
+
+    .rg-doc { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .rg-indice { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: auto; padding: 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+    .rg-indice h2 { margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #64748b; }
+    .rg-indice a { display: block; padding: 4px 6px; border-radius: 6px; color: #334155; font-size: 13px; line-height: 1.35; text-decoration: none; }
+    .rg-indice a:hover { background: #f1f5f9; color: var(--cad-green); }
+    .rg-indice a.titulo { margin-top: 8px; font-weight: 700; color: #0f172a; }
+    .rg-indice a.titulo:first-of-type { margin-top: 0; }
+    .rg-indice a.articulo { padding-left: 14px; }
+    .rg-indice details summary { display: none; }
+
+    .rg-texto { padding: 26px 30px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; line-height: 1.7; color: #1f2937; }
+    .rg-buscar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; margin: -26px -30px 18px; padding: 12px 30px; border-bottom: 1px solid #eef2f6; border-radius: 10px 10px 0 0; background: rgb(255 255 255 / 96%); }
+    .rg-buscar input { flex: 1; min-height: 38px; }
+    .rg-buscar span { color: #64748b; font-size: 13px; white-space: nowrap; }
+    .rg-texto h2 { margin: 28px 0 10px; font-size: 18px; font-weight: 700; color: #0f172a; scroll-margin-top: 80px; }
+    .rg-texto h2:first-of-type { margin-top: 0; }
+    .rg-texto h3 { margin: 18px 0 4px; font-size: 15px; font-weight: 700; color: var(--cad-green); scroll-margin-top: 80px; }
+    .rg-texto p { margin: 0 0 10px; white-space: pre-line; }
+    .rg-texto :target { animation: rg-destello 1.6s ease; }
+    @keyframes rg-destello { 0% { background: #fef9c3; } 100% { background: transparent; } }
+    .rg-texto mark { padding: 0 1px; border-radius: 3px; background: #fde68a; }
+    .rg-texto mark.actual { background: #f59e0b; color: #fff; }
+    .rg-oculto { display: none; }
+
+    .rg-vacio { padding: 40px 24px; border: 1.5px dashed #cbd5e1; border-radius: 12px; background: #fff; text-align: center; color: #64748b; }
+    .rg-vacio h2 { margin: 0 0 6px; font-size: 18px; color: #1f2937; }
+    .rg-aviso-antiguo { margin-bottom: 16px; padding: 12px 16px; border-radius: 10px; background: #fff7ed; color: #9a3412; font-size: 14px; }
+
+    @media (max-width: 960px) {
+        .rg-doc { grid-template-columns: 1fr; }
+        .rg-indice { position: static; max-height: none; padding: 0; }
+        .rg-indice details summary { display: block; padding: 12px 16px; font-weight: 700; cursor: pointer; }
+        .rg-indice details > div { padding: 0 16px 14px; max-height: 50vh; overflow: auto; }
+        .rg-indice h2 { display: none; }
+    }
+    @media (max-width: 600px) {
+        .rg-texto { padding: 18px 16px; }
+        .rg-buscar { margin: -18px -16px 14px; padding: 10px 16px; }
+        .rg-head h1 { font-size: 22px; }
+        .rg-selector select { min-width: 0; width: 100%; }
+        .rg-selector { width: 100%; }
+        .rg-tab-agregar { margin-left: 0; }
+    }
+</style>

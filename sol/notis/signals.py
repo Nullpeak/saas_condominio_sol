@@ -12,6 +12,7 @@ from anuncios.models import AnuncioResidente
 from core.models import Invitado, Reservacion, Usuario
 from gastos_comunes.models import PagoOnline, Periodo
 from invitaciones.models import Invitacion
+from reglamentos.models import VersionReglamento
 from tickets.models import Ticket, TicketComentario
 from visitas.models import Visita
 
@@ -388,3 +389,35 @@ def notificar_invitacion_por_registro(sender, instance, created, **kwargs):
     )
     if inv:
         avisar_invitacion_usada(inv)
+
+
+# ------------------------------------------------------------- Reglamento
+@receiver(post_save, sender=VersionReglamento)
+@seguro
+def notificar_reglamento(sender, instance, created, **kwargs):
+    """Se publicó una versión del reglamento: avisa a los residentes que les aplica."""
+    if not created:
+        return
+    reglamento = instance.reglamento
+    condominio = reglamento.condominio
+    if reglamento.edificio_id:
+        destinatarios = Usuario.objects.filter(
+            Q(unidades_propias__edificio_id=reglamento.edificio_id)
+            | Q(unidades_arrendadas__edificio_id=reglamento.edificio_id),
+            activo=True, user__isnull=False,
+        ).distinct()
+        que = f"las reglas del {reglamento.edificio.nombre}"
+    else:
+        destinatarios = residentes_del_condominio(condominio.pk).filter(rol=Usuario.Rol.RESIDENTE)
+        que = "el reglamento de copropiedad"
+    if instance.numero == 1:
+        mensaje = f"Ya está disponible {que} de {condominio.nombre}."
+    else:
+        mensaje = f"Se actualizó {que} de {condominio.nombre} (versión {instance.numero})."
+    if instance.nota:
+        mensaje += f" {instance.nota}"
+    url = reverse("reglamentos:lector") + f"?condominio={condominio.pk}"
+    if reglamento.edificio_id:
+        url += f"&edificio={reglamento.edificio_id}"
+    notificar(destinatarios, mensaje, remitente=instance.autor, url=url)
+

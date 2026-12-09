@@ -1,0 +1,21 @@
+{% extends "core/base.html" %}
+
+{% block title %}{{ reglamento.titulo }} · versión {{ version.numero }} | Comunidad al Día{% endblock %}
+{% block page_title %}Reglamento{% endblock %}
+{% block extra_css %}{% include "reglamentos/_estilos.html" %}{% endblock %}
+
+{% block content %}
+<div class="rg-head">
+    <div>
+        <a class="rg-volver" href="{{ volver }}">‹ Historial de versiones</a>
+        <h1>{{ reglamento.titulo }} · versión {{ version.numero }}</h1>
+        <p>{{ reglamento.condominio.nombre }} · publicada el {{ version.creado|date:"d/m/Y H:i" }}{% if version.autor %} por {{ version.autor }}{% endif %}</p>
+    </div>
+    {% if version.archivo %}<a class="button button-secondary" href="{% url 'reglamentos:archivo' version.pk %}" target="_blank" rel="noopener">Documento original</a>{% endif %}
+</div>
+{% if not es_vigente %}
+<div class="rg-aviso-antiguo">Esta es una versión anterior y ya no está vigente. <a href="{% url 'reglamentos:lector' %}?condominio={{ reglamento.condominio_id }}{% if reglamento.edificio_id %}&edificio={{ reglamento.edificio_id }}{% endif %}">Ver la versión vigente</a>.</div>
+{% endif %}
+{% if version.nota %}<div class="rg-meta"><div><strong>Qué cambió:</strong> {{ version.nota }}</div></div>{% endif %}
+{% include "reglamentos/_documento.html" %}
+{% endblock %}

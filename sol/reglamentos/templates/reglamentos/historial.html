@@ -1,0 +1,36 @@
+{% extends "core/base.html" %}
+
+{% block title %}Historial · {{ reglamento.titulo }} | Comunidad al Día{% endblock %}
+{% block page_title %}Reglamento{% endblock %}
+{% block extra_css %}{% include "reglamentos/_estilos.html" %}{% endblock %}
+
+{% block content %}
+<div class="rg-head">
+    <div>
+        <a class="rg-volver" href="{{ volver }}">‹ Volver al reglamento</a>
+        <h1>Historial de versiones</h1>
+        <p>{{ reglamento.titulo }} · {{ reglamento.condominio.nombre }}</p>
+    </div>
+</div>
+<div class="card-custom p-0" style="overflow:hidden;">
+    <div class="table-responsive">
+    <table class="table mb-0 align-middle">
+        <thead><tr><th>Versión</th><th>Publicada</th><th>Por</th><th>Qué cambió</th><th class="text-end">Ver</th></tr></thead>
+        <tbody>
+        {% for v in versiones %}
+        <tr>
+            <td><strong>{{ v.numero }}</strong>{% if v == vigente %} <span class="badge rounded-pill" style="background:#e8f5f1;color:#0f6b58;">Vigente</span>{% endif %}</td>
+            <td style="white-space:nowrap;">{{ v.creado|date:"d/m/Y H:i" }}</td>
+            <td>{{ v.autor|default:"—" }}</td>
+            <td>{{ v.nota|default:"—" }}</td>
+            <td class="text-end" style="white-space:nowrap;">
+                <a href="{% url 'reglamentos:version' v.pk %}">Texto</a>
+                {% if v.archivo %} · <a href="{% url 'reglamentos:archivo' v.pk %}" target="_blank" rel="noopener">Original</a>{% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% endblock %}

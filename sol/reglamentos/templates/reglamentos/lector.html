@@ -1,0 +1,71 @@
+{% extends "core/base.html" %}
+
+{% block title %}Reglamento | Comunidad al Día{% endblock %}
+{% block page_title %}Reglamento{% endblock %}
+{% block extra_css %}{% include "reglamentos/_estilos.html" %}{% endblock %}
+
+{% block content %}
+{% if sin_condominio %}
+    <div class="rg-vacio"><h2>No tienes un condominio asignado</h2><p class="mb-0">Cuando tengas una unidad o un condominio asignado, aquí verás su reglamento.</p></div>
+{% else %}
+<div class="rg-head">
+    <div>
+        <h1>Reglamento</h1>
+        <p>{{ condominio.nombre }}{% if condominio.ciudad %} · {{ condominio.ciudad.nombre }}{% endif %}</p>
+    </div>
+    {% if condominios|length > 1 %}
+    <form method="get" class="rg-selector">
+        <label for="rgCondominio" class="visually-hidden">Condominio</label>
+        <select id="rgCondominio" name="condominio" class="form-select" onchange="this.form.submit()">
+            {% for c in condominios %}<option value="{{ c.pk }}" {% if c.pk == condominio.pk %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+        </select>
+        <noscript><button class="button button-secondary">Ver</button></noscript>
+    </form>
+    {% endif %}
+</div>
+
+{% if pestanas|length > 1 or edificios_sin_reglas %}
+<div class="rg-tabs" role="tablist">
+    {% for p in pestanas %}
+    <a role="tab" class="rg-tab{% if p == actual %} activa{% endif %}" aria-selected="{% if p == actual %}true{% else %}false{% endif %}"
+       href="?condominio={{ condominio.pk }}{% if p.edificio %}&edificio={{ p.edificio.pk }}{% endif %}">{{ p.titulo }}</a>
+    {% endfor %}
+    {% if edificios_sin_reglas %}
+    <div class="dropdown rg-tab-agregar">
+        <button class="button button-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="min-height:34px;padding:5px 12px;font-size:13px;">+ Reglas de un edificio</button>
+        <ul class="dropdown-menu dropdown-menu-end" style="max-height:320px;overflow:auto;">
+            {% for e in edificios_sin_reglas %}<li><a class="dropdown-item" href="{% url 'reglamentos:editar' condominio.pk %}?edificio={{ e.pk }}">{{ e.nombre }}</a></li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if version %}
+    <div class="rg-meta">
+        <div>
+            <strong>{{ reglamento.titulo }}</strong> · versión {{ version.numero }}, publicada el {{ version.creado|date:"d/m/Y" }}{% if version.autor %} por {{ version.autor }}{% endif %}
+            {% if version.nota %}<span class="rg-nota">{{ version.nota }}</span>{% endif %}
+            {% if actual.edificio %}<span class="rg-nota">Se aplican además del reglamento general del condominio.</span>{% endif %}
+        </div>
+        <div class="rg-acciones">
+            {% if version.archivo %}<a class="button button-secondary" href="{% url 'reglamentos:archivo' version.pk %}" target="_blank" rel="noopener">Documento original</a>{% endif %}
+            {% if version.numero > 1 %}<a class="button button-secondary" href="{% url 'reglamentos:historial' reglamento.pk %}">Historial ({{ version.numero }})</a>{% endif %}
+            {% if puede_editar %}<a class="button" href="{% url 'reglamentos:editar' condominio.pk %}{% if actual.edificio %}?edificio={{ actual.edificio.pk }}{% endif %}">Editar</a>{% endif %}
+        </div>
+    </div>
+    {% include "reglamentos/_documento.html" %}
+{% else %}
+    <div class="rg-vacio">
+        {% if puede_editar %}
+            <h2>Este condominio todavía no tiene reglamento</h2>
+            <p>Escríbelo o súbelo en PDF, Word o texto: el texto se carga solo y puedes corregirlo antes de publicar.</p>
+            <a class="button" href="{% url 'reglamentos:editar' condominio.pk %}">Agregar reglamento</a>
+        {% else %}
+            <h2>Aún no hay un reglamento publicado</h2>
+            <p class="mb-0">La administración todavía no lo publica. Te avisaremos cuando esté disponible.</p>
+        {% endif %}
+    </div>
+{% endif %}
+{% endif %}
+{% endblock %}

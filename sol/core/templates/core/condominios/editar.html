@@ -233,6 +233,7 @@
             <!-- ============================== ATAJOS ============================== -->
             <section class="ec-seccion ec-atajos">
                 <a href="{% url 'edificios_lista' condominio.pk %}">Edificios y unidades <span aria-hidden="true">›</span></a>
+                <a href="{% url 'reglamentos:lector' %}?condominio={{ condominio.pk }}">Reglamento <span aria-hidden="true">›</span></a>
                 <a href="{% url 'condominios_lista' %}">Todos los condominios <span aria-hidden="true">›</span></a>
             </section>
         </aside>

@@ -1,0 +1,172 @@
+{% extends "core/base.html" %}
+
+{% block title %}Editar {{ titulo|lower }} | Comunidad al Día{% endblock %}
+{% block page_title %}Editar reglamento{% endblock %}
+{% block extra_css %}
+{% include "reglamentos/_estilos.html" %}
+<style>
+    .ed-seccion { margin: 0 0 18px; padding: 20px 22px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
+    .ed-seccion h2 { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+    .ed-seccion > p { margin: 0 0 14px; color: #64748b; font-size: 14px; }
+    .ed-zona { position: relative; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px; border: 1.5px dashed #cbd5e1; border-radius: 10px; background: #f8fafc; transition: border-color .15s, background .15s; }
+    .ed-zona.arrastrando { border-color: var(--cad-green); background: #f2faf7; }
+    .ed-zona input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .ed-zona input[type=file]:focus-visible + label { outline: 2px solid var(--cad-green); outline-offset: 2px; }
+    .ed-zona .ed-nombre { color: #475569; font-size: 14px; }
+    .ed-estado { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 13.5px; }
+    .ed-estado.ok { display: block; background: #e8f5f1; color: #0f5f4f; }
+    .ed-estado.aviso { display: block; background: #fff7ed; color: #9a3412; }
+    .ed-estado.error { display: block; background: #fee2e2; color: #991b1b; }
+    .ed-estado.cargando { display: block; background: #f1f5f9; color: #475569; }
+    .ed-texto { width: 100%; min-height: 460px; padding: 14px 16px; border: 1px solid #d1d5db; border-radius: 10px; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+    .ed-texto:focus { outline: none; border-color: var(--cad-green); box-shadow: 0 0 0 .2rem rgb(22 124 105 / 15%); }
+    .ed-estructura { display: flex; gap: 8px 16px; flex-wrap: wrap; margin-top: 8px; color: #64748b; font-size: 13px; }
+    .ed-estructura strong { color: #0f5f4f; }
+    .ed-ayuda { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: #f8fafc; color: #475569; font-size: 13px; line-height: 1.5; }
+    .ed-ayuda code { color: #0f5f4f; background: #e8f5f1; padding: 0 4px; border-radius: 4px; }
+    .ed-acciones { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 0; background: linear-gradient(to top, #f4f6f8 70%, rgb(244 246 248 / 0)); }
+    .ed-acciones .ed-info { margin-right: auto; color: #64748b; font-size: 13px; }
+    @media (max-width: 600px) { .ed-acciones .ed-info { display: none; } .ed-acciones .button { flex: 1; } .ed-texto { min-height: 360px; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="rg-head">
+    <div>
+        <a class="rg-volver" href="{% url 'reglamentos:lector' %}?condominio={{ condominio.pk }}{% if edificio %}&edificio={{ edificio.pk }}{% endif %}">‹ Volver al reglamento</a>
+        <h1>{% if vigente %}Editar{% else %}Agregar{% endif %} {{ titulo|lower }}</h1>
+        <p>{{ condominio.nombre }}{% if vigente %} · versión vigente: {{ vigente.numero }}, del {{ vigente.creado|date:"d/m/Y" }}{% endif %}</p>
+    </div>
+</div>
+
+{% if errores %}
+<div class="alert alert-danger" role="alert"><strong class="d-block mb-1">No se publicó. Revisa lo siguiente:</strong><ul class="mb-0 ps-3">{% for e in errores %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" id="edForm">
+    {% csrf_token %}
+    {% if edificio %}<input type="hidden" name="edificio" value="{{ edificio.pk }}">{% endif %}
+
+    <section class="ed-seccion">
+        <h2>Cargar desde un archivo <span style="font-weight:400;color:#6b7280;font-size:14px;">(opcional)</span></h2>
+        <p>Sube el reglamento en PDF, Word (.docx) o .txt: el texto se copia abajo para que lo revises. El archivo queda guardado como documento original.</p>
+        <div class="ed-zona" id="edZona">
+            <input type="file" name="archivo" id="edArchivo" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">
+            <label for="edArchivo" class="button button-secondary mb-0">Elegir archivo</label>
+            <span class="ed-nombre" id="edNombre">o arrástralo aquí · máximo 10 MB</span>
+        </div>
+        <div class="ed-estado" id="edEstado" aria-live="polite"></div>
+        {% if vigente.archivo %}
+        <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="quitar_archivo" id="edQuitar">
+            <label class="form-check-label" for="edQuitar">Quitar el documento original actual (<a href="{% url 'reglamentos:archivo' vigente.pk %}" target="_blank" rel="noopener">{{ vigente.nombre_archivo|default:"ver" }}</a>)</label>
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="ed-seccion">
+        <h2>Texto del reglamento</h2>
+        <p>Es lo que verán los residentes, con índice y buscador.</p>
+        <label for="edTexto" class="visually-hidden">Texto del reglamento</label>
+        <textarea class="ed-texto" name="texto" id="edTexto" spellcheck="true" placeholder="TÍTULO I&#10;DISPOSICIONES GENERALES&#10;&#10;Artículo 1. El presente reglamento...">{{ texto }}</textarea>
+        <div class="ed-estructura" id="edEstructura" aria-live="polite"></div>
+        <div class="ed-ayuda">
+            Para que se arme el índice, escribe cada título en su propia línea (<code>TÍTULO I</code>, <code>CAPÍTULO 2</code>, <code>DISPOSICIONES TRANSITORIAS</code>)
+            y empieza cada artículo con <code>Artículo 1.</code> o <code>Art. 1</code>. Deja una línea en blanco entre párrafos.
+        </div>
+    </section>
+
+    <section class="ed-seccion">
+        <h2>¿Qué cambió?</h2>
+        <p>Queda en el historial y se incluye en el aviso a los residentes.</p>
+        <label for="edNota" class="visually-hidden">Qué cambió</label>
+        <input type="text" class="form-control" name="nota" id="edNota" maxlength="200" value="{{ nota }}"
+               placeholder="{% if vigente %}Ej.: Modificación aprobada en asamblea del 13/12/2026{% else %}Ej.: Reglamento de copropiedad vigente{% endif %}">
+    </section>
+
+    <div class="ed-acciones">
+        <span class="ed-info">Al publicar, {% if edificio %}los residentes del {{ edificio.nombre }}{% else %}los residentes del condominio{% endif %} recibirán un aviso.</span>
+        <a class="button button-secondary" href="{% url 'reglamentos:lector' %}?condominio={{ condominio.pk }}{% if edificio %}&edificio={{ edificio.pk }}{% endif %}">Cancelar</a>
+        <button type="submit" class="button" id="edPublicar">Publicar versión {{ siguiente }}</button>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var form = document.getElementById("edForm");
+    var archivo = document.getElementById("edArchivo");
+    var zona = document.getElementById("edZona");
+    var nombre = document.getElementById("edNombre");
+    var estado = document.getElementById("edEstado");
+    var texto = document.getElementById("edTexto");
+    var estructura = document.getElementById("edEstructura");
+    var csrf = form.querySelector("input[name=csrfmiddlewaretoken]").value;
+    var URL_EXTRAER = "{% url 'reglamentos:extraer' %}";
+    var inicial = texto.value, enviando = false;
+
+    function mostrar(clase, mensaje) { estado.className = "ed-estado " + clase; estado.textContent = mensaje; }
+
+    function cargar(f) {
+        if (!f) return;
+        nombre.textContent = f.name;
+        if (texto.value.trim() && !window.confirm("¿Reemplazar el texto actual por el del archivo? Si eliges Cancelar, el archivo igual se guardará como documento original.")) {
+            mostrar("ok", "Se mantuvo el texto actual. El archivo se guardará como documento original al publicar.");
+            return;
+        }
+        mostrar("cargando", "Leyendo el archivo…");
+        var datos = new FormData(); datos.append("archivo", f);
+        fetch(URL_EXTRAER, { method: "POST", body: datos, headers: { "X-CSRFToken": csrf }, credentials: "same-origin" })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.error) { mostrar("error", d.error); return; }
+                texto.value = d.texto;
+                analizar();
+                mostrar(d.aviso ? "aviso" : "ok", d.aviso || "Listo: el texto se cargó abajo. Revísalo antes de publicar.");
+                texto.focus(); texto.setSelectionRange(0, 0); texto.scrollTop = 0;
+            })
+            .catch(function () { mostrar("error", "No se pudo leer el archivo. Revisa tu conexión e inténtalo de nuevo."); });
+    }
+    archivo.addEventListener("change", function () { cargar(archivo.files[0]); });
+    ["dragenter", "dragover"].forEach(function (ev) { zona.addEventListener(ev, function (e) { e.preventDefault(); zona.classList.add("arrastrando"); }); });
+    ["dragleave", "drop"].forEach(function (ev) { zona.addEventListener(ev, function (e) { e.preventDefault(); zona.classList.remove("arrastrando"); }); });
+    zona.addEventListener("drop", function (e) {
+        if (!e.dataTransfer.files.length) return;
+        archivo.files = e.dataTransfer.files;
+        cargar(archivo.files[0]);
+    });
+
+    // Cuenta títulos y artículos con las mismas reglas que usa el servidor (reglamentos/texto.py)
+    var ORD = "PRIMERO|SEGUNDO|TERCERO|CUARTO|QUINTO|SEXTO|S[ÉE]PTIMO|OCTAVO|NOVENO|D[ÉE]CIMO|[ÚU]NICO|FINAL|TRANSITORIO";
+    var reTitulo = new RegExp("^(?:(?:T[ÍI]TULO|CAP[ÍI]TULO|P[ÁA]RRAFO|SECCI[ÓO]N)\\s+(?:[IVXLCDM]+|\\d+|" + ORD + ")\\b|DISPOSICI[ÓO]N(?:ES)?\\s+(?:GENERALES|TRANSITORIAS?|FINALES?)\\b)", "i");
+    var reArticulo = new RegExp("^(?:ART[ÍI]CULO|ART\\.)\\s*(?:\\d+|" + ORD + ")", "i");
+    function analizar() {
+        var t = 0, a = 0, soloNumero = false;
+        var reSoloNumero = new RegExp("^\\S+\\s+(?:[IVXLCDM]+|\\d+|" + ORD + ")\\.?$", "i");
+        texto.value.split("\n").forEach(function (l) {
+            l = l.trim();
+            if (!l) return;
+            // "TÍTULO I" + su nombre en mayúsculas en la línea siguiente cuentan como un solo título
+            if (soloNumero && l === l.toUpperCase() && l.length <= 100 && !reArticulo.test(l)) { soloNumero = false; return; }
+            soloNumero = false;
+            if (reArticulo.test(l)) a++;
+            else if (reTitulo.test(l) && l.length <= 120) { t++; soloNumero = reSoloNumero.test(l); }
+        });
+        var palabras = (texto.value.match(/\S+/g) || []).length;
+        estructura.innerHTML = palabras
+            ? "<span>Índice: <strong>" + t + "</strong> título" + (t === 1 ? "" : "s") + " y <strong>" + a + "</strong> artículo" + (a === 1 ? "" : "s") + "</span><span>" + palabras.toLocaleString("es-CL") + " palabras</span>"
+              + (a === 0 ? "<span>No se detectaron artículos: el texto se mostrará sin índice.</span>" : "")
+            : "";
+    }
+    var temporizador;
+    texto.addEventListener("input", function () { clearTimeout(temporizador); temporizador = setTimeout(analizar, 250); });
+    analizar();
+
+    form.addEventListener("submit", function () { enviando = true; document.getElementById("edPublicar").disabled = true; });
+    window.addEventListener("beforeunload", function (e) {
+        if (!enviando && (texto.value !== inicial || archivo.files.length)) { e.preventDefault(); e.returnValue = ""; }
+    });
+})();
+</script>
+{% endblock %}
