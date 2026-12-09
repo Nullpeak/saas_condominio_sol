@@ -1,0 +1,107 @@
+{% extends "core/base.html" %}
+{% load moneda %}
+{% load humanize %}
+{% block title %}Cuentas por unidad | Gastos comunes{% endblock %}
+{% block page_title %}Cuentas por unidad{% endblock %}
+{% block content %}
+<header class="page-intro">
+    <span class="text-primary fw-semibold small">CONSULTA DE PAGOS</span>
+    <h1>Cuentas por unidad</h1>
+    <p>Encuentra una cuenta y revisa sus liquidaciones, pagos recibidos e intentos Webpay sin abrir cada período.</p>
+</header>
+
+<div class="quick-links mt-0 mb-3">
+    <a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">← Volver a períodos</a>
+</div>
+
+<section class="card account-search-card">
+    <form method="get" role="search" aria-label="Buscar cuenta de unidad">
+        <input type="hidden" name="buscar" value="1">
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-xl-5">
+                <label class="form-label" for="buscar-cuenta-q">Residente, RUT, unidad o edificio</label>
+                <input class="form-control" id="buscar-cuenta-q" name="q" value="{{ filtro_q }}" placeholder="Ej.: 12.345.678-9, Ana Pérez o 1-101">
+            </div>
+            <div class="col-12 col-md-6 col-xl-3">
+                <label class="form-label" for="buscar-cuenta-condominio">Condominio</label>
+                <select class="form-select" id="buscar-cuenta-condominio" name="condominio">
+                    <option value="">Todos mis condominios</option>
+                    {% for condominio in condominios_filtro %}<option value="{{ condominio.id }}" {% if filtro_condominio == condominio.id|stringformat:"s" %}selected{% endif %}>{{ condominio.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-6 col-xl-2">
+                <label class="form-label" for="buscar-cuenta-edificio">Edificio</label>
+                <select class="form-select" id="buscar-cuenta-edificio" name="edificio">
+                    <option value="">Todos</option>
+                    {% for edificio in edificios_filtro %}<option value="{{ edificio.id }}" data-condominio="{{ edificio.condominio_id }}" {% if filtro_edificio == edificio.id|stringformat:"s" %}selected{% endif %}>{{ edificio.condominio.nombre }} · {{ edificio.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-xl-2 d-flex gap-2">
+                <button class="button flex-grow-1" type="submit">Buscar</button>
+                {% if buscar %}<a class="button button-secondary" href="{% url 'gastos_comunes:cuentas' %}" aria-label="Limpiar filtros">Limpiar</a>{% endif %}
+            </div>
+        </div>
+        <p class="form-text mb-0 mt-2">Puedes combinar los filtros. Si buscas por texto, escribe al menos 2 caracteres.</p>
+    </form>
+</section>
+
+{% if error_busqueda %}<div class="alert alert-warning" role="status">{{ error_busqueda }}</div>{% endif %}
+{% if error_filtros %}<div class="alert alert-danger" role="alert">{{ error_filtros }}</div>{% endif %}
+
+{% if buscar and not error_busqueda %}
+<section class="card account-results-card">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div><h2 class="h5 mb-1">Resultados de cuentas</h2><p class="text-muted small mb-0">Abre una cuenta para consultar todos sus períodos y movimientos.</p></div>
+        <span class="badge rounded-pill text-bg-light border">{{ page_obj.paginator.count|intcomma }} resultado{{ page_obj.paginator.count|pluralize:"s" }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table align-middle account-results-table mb-0">
+            <thead><tr><th>Condominio y unidad</th><th>Residentes asociados</th><th>Último período</th><th class="text-end">Saldo pendiente</th><th class="text-end">Cuenta</th></tr></thead>
+            <tbody>
+            {% for fila in cuentas %}
+                <tr>
+                    <td><span class="d-block fw-semibold">{{ fila.unidad.edificio.condominio.nombre }}</span><span class="small text-muted">{{ fila.unidad.edificio.nombre }} · Unidad {{ fila.unidad.numero_unidad }}{% if not fila.unidad.activo or not fila.unidad.edificio.activo %} · Inactiva{% endif %}</span></td>
+                    <td>
+                        {% if fila.unidad.dueno %}<span class="d-block">{{ fila.unidad.dueno }} <span class="small text-muted">Dueño{% if fila.unidad.dueno.rut %} · {{ fila.unidad.dueno.rut }}{% endif %}</span></span>{% endif %}
+                        {% if fila.unidad.arrendatario %}<span class="d-block">{{ fila.unidad.arrendatario }} <span class="small text-muted">Arrendatario{% if fila.unidad.arrendatario.rut %} · {{ fila.unidad.arrendatario.rut }}{% endif %}</span></span>{% endif %}
+                        {% if not fila.unidad.dueno and not fila.unidad.arrendatario %}<span class="text-muted">Sin residentes asignados</span>{% endif %}
+                    </td>
+                    <td>{% if fila.ultimo_periodo %}{{ fila.ultimo_periodo.mes|stringformat:"02d" }}/{{ fila.ultimo_periodo.anio }}{% else %}<span class="text-muted">Sin liquidaciones</span>{% endif %}</td>
+                    <td class="text-end fw-semibold {% if fila.saldo > 0 %}text-danger{% else %}text-success{% endif %}">{{ fila.saldo|clp }}</td>
+                    <td class="text-end"><a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:cartola_unidad' fila.unidad.id %}?desde_busqueda=1{% if querystring %}&amp;{{ querystring }}{% endif %}">Abrir cuenta <span aria-hidden="true">→</span></a></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No encontramos cuentas con esos criterios.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% include "core/_paginacion.html" %}
+{% endif %}
+
+<style>
+    .account-search-card, .account-results-card { padding: 1.2rem; }
+    .account-results-table thead th { color: #53677b; font-size: .84rem; white-space: nowrap; }
+    .account-results-table tbody tr:hover { background: #f4f9f7; }
+    @media (max-width: 600px) { .account-search-card, .account-results-card { padding: .9rem; } }
+</style>
+<script>
+    (() => {
+        const condominio = document.getElementById("buscar-cuenta-condominio");
+        const edificio = document.getElementById("buscar-cuenta-edificio");
+        if (!condominio || !edificio) return;
+        const sincronizarEdificios = () => {
+            for (const opcion of edificio.options) {
+                if (!opcion.value) continue;
+                const ocultar = Boolean(condominio.value) && opcion.dataset.condominio !== condominio.value;
+                opcion.hidden = ocultar;
+                opcion.disabled = ocultar;
+                if (ocultar && opcion.selected) edificio.value = "";
+            }
+        };
+        condominio.addEventListener("change", sincronizarEdificios);
+        sincronizarEdificios();
+    })();
+</script>
+{% endblock %}

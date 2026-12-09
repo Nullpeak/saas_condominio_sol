@@ -10,7 +10,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from core.audit import omitir_auditoria_unidades, registrar_resumen_alicuotas
 from core.paginacion import paginar
-from django.db import OperationalError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseServerError, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -20,10 +20,23 @@ from django.utils.text import slugify
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from core.models import Condominio, Unidad, Usuario
+from core.models import (
+    Condominio,
+    Edificio,
+    Unidad,
+    Usuario,
+    proponer_alicuotas_iguales,
+)
 from .forms import ItemGastoForm, PagoForm, PeriodoForm
 from .models import ItemGasto, LecturaMedidor, Liquidacion, MercadoPagoConexion, MercadoPagoIntentoOAuth, PagoOnline, PagoRegistrado, Periodo, WebpayConexion
-from .services import calcular_periodo, movimientos_cartola, publicar_periodo, resumen_mora, saldos_acumulados
+from .services import (
+    calcular_periodo,
+    movimientos_cartola,
+    publicar_periodo,
+    resumen_mora,
+    saldos_acumulados,
+    validar_calculo_actual,
+)
 from .excel import crear_plantilla, leer_tabla
 from .mercadopago import MercadoPagoError, crear_checkout, crear_intento_oauth, completar_oauth, es_modo_prueba, localizar_pago_webhook, secreto_webhook_actual, sincronizar_pago, verificar_firma_webhook
 from .webpay import WebpayError, actualizar_estado_pago as actualizar_estado_webpay, cifrar_api_key, consultar_transaccion as consultar_webpay, confirmar_transaccion as confirmar_webpay, crear_transaccion as crear_transaccion_webpay, validar_api_key, validar_codigo_comercio
@@ -31,6 +44,7 @@ from .webpay import WebpayError, actualizar_estado_pago as actualizar_estado_web
 ROLES_GESTION = {Usuario.Rol.SUPER, Usuario.Rol.ADMINISTRADOR, Usuario.Rol.GESTOR}
 logger = logging.getLogger(__name__)
 WEBPAY_CHECKOUT_TIMEOUT = timedelta(minutes=10)
+WEBPAY_SETUP_TIMEOUT = timedelta(minutes=2)
 MESES_NOMBRE = [
     (1, "Enero"), (2, "Febrero"), (3, "Marzo"), (4, "Abril"),
     (5, "Mayo"), (6, "Junio"), (7, "Julio"), (8, "Agosto"),
@@ -167,6 +181,23 @@ def cartola_unidad(request, unidad_id):
     elif usuario.rol != Usuario.Rol.RESIDENTE or usuario.pk not in (unidad.dueno_id, unidad.arrendatario_id):
         return HttpResponseForbidden("No tienes acceso a la cartola de esta unidad.")
 
+    periodo_origen = None
+    periodo_origen_id = request.GET.get("volver_periodo", "").strip()
+    if es_gestion and periodo_origen_id.isdigit():
+        periodo_origen = Periodo.objects.filter(
+            pk=periodo_origen_id,
+            condominio_id=unidad.edificio.condominio_id,
+        ).first()
+    desde_busqueda = es_gestion and request.GET.get("desde_busqueda") == "1"
+    parametros_contexto = request.GET.copy()
+    parametros_contexto.pop("movimientos_page", None)
+    parametros_contexto.pop("intentos_page", None)
+    querystring_contexto = parametros_contexto.urlencode()
+    parametros_busqueda = parametros_contexto.copy()
+    parametros_busqueda.pop("desde_busqueda", None)
+    parametros_busqueda.pop("volver_periodo", None)
+    querystring_busqueda = parametros_busqueda.urlencode()
+
     cartola = movimientos_cartola(unidad)
     movimientos_paginados = paginar(
         request, cartola["movimientos"], por_pagina=20, parametro="movimientos_page"
@@ -193,10 +224,15 @@ def cartola_unidad(request, unidad_id):
     )
     return render(request, "gastos_comunes/cartola_unidad.html", {
         "unidad": unidad,
+        "perfil_actual": usuario,
         "cartola": cartola,
         "saldo": saldo,
         "ultima_liquidacion": ultima_liquidacion,
         "es_gestion": es_gestion,
+        "periodo_origen": periodo_origen,
+        "desde_busqueda": desde_busqueda,
+        "contexto_origen_query": querystring_contexto,
+        "querystring_busqueda": querystring_busqueda,
         "puede_pagar": bool(
             not es_gestion and saldo > 0 and ultima_liquidacion and conexion
         ),
@@ -209,6 +245,196 @@ def cartola_unidad(request, unidad_id):
         "intentos_page_range": pagos_paginados["page_range"],
         "intentos_querystring": pagos_paginados["querystring"],
         "hoy": timezone.localdate(),
+    })
+
+
+@login_required
+def buscar_cuentas_unidad(request):
+    """Permite a gestión encontrar una cuenta directamente, sin abrir período por período."""
+    usuario = perfil(request)
+    if usuario.rol not in ROLES_GESTION:
+        return HttpResponseForbidden("No tienes permiso para buscar cuentas de unidades.")
+
+    condominios = condominios_permitidos(usuario).order_by("nombre")
+    edificios = Edificio.objects.filter(condominio__in=condominios).select_related(
+        "condominio"
+    ).order_by("condominio__nombre", "numero")
+    termino = request.GET.get("q", "").strip()
+    condominio_id = request.GET.get("condominio", "").strip()
+    edificio_id = request.GET.get("edificio", "").strip()
+    buscar = request.GET.get("buscar") == "1"
+
+    unidades = Unidad.objects.filter(
+        edificio__condominio__in=condominios,
+    ).select_related("edificio__condominio", "dueno", "arrendatario")
+    if condominio_id.isdigit():
+        unidades = unidades.filter(edificio__condominio_id=condominio_id)
+    else:
+        condominio_id = ""
+    error_filtros = ""
+    if edificio_id.isdigit():
+        edificio_seleccionado = edificios.filter(pk=edificio_id).first()
+        if not edificio_seleccionado:
+            unidades = unidades.none()
+            error_filtros = "El edificio seleccionado no pertenece a tus condominios disponibles."
+        elif condominio_id and edificio_seleccionado.condominio_id != int(condominio_id):
+            unidades = unidades.none()
+            error_filtros = "El edificio seleccionado no pertenece al condominio elegido."
+        else:
+            unidades = unidades.filter(edificio_id=edificio_id)
+    else:
+        edificio_id = ""
+
+    error_busqueda = ""
+    if termino:
+        if len(termino) < 2:
+            error_busqueda = "Escribe al menos 2 caracteres para buscar por residente, RUT o unidad."
+            buscar = False
+        else:
+            for palabra in termino.split():
+                unidades = unidades.filter(
+                    Q(numero_unidad__icontains=palabra)
+                    | Q(edificio__nombre__icontains=palabra)
+                    | Q(edificio__condominio__nombre__icontains=palabra)
+                    | Q(dueno__nombre__icontains=palabra)
+                    | Q(dueno__nombre2__icontains=palabra)
+                    | Q(dueno__apellido__icontains=palabra)
+                    | Q(dueno__apellido2__icontains=palabra)
+                    | Q(dueno__rut__icontains=palabra)
+                    | Q(dueno__email__icontains=palabra)
+                    | Q(arrendatario__nombre__icontains=palabra)
+                    | Q(arrendatario__nombre2__icontains=palabra)
+                    | Q(arrendatario__apellido__icontains=palabra)
+                    | Q(arrendatario__apellido2__icontains=palabra)
+                    | Q(arrendatario__rut__icontains=palabra)
+                    | Q(arrendatario__email__icontains=palabra)
+                )
+            unidades = unidades.distinct()
+
+    cuentas = []
+    page_obj = None
+    page_range = []
+    querystring = ""
+    if buscar:
+        pagina = paginar(
+            request,
+            unidades.order_by(
+                "edificio__condominio__nombre", "edificio__numero", "numero_unidad"
+            ),
+            por_pagina=20,
+        )
+        page_obj = pagina["page_obj"]
+        page_range = pagina["page_range"]
+        querystring = pagina["querystring"]
+        saldos_por_condominio = {}
+        ultimo_periodo_por_condominio = {}
+        for unidad in page_obj.object_list:
+            condominio = unidad.edificio.condominio
+            if condominio.pk not in ultimo_periodo_por_condominio:
+                ultimo = Periodo.objects.filter(
+                    condominio=condominio,
+                    estado=Periodo.Estado.PUBLICADO,
+                ).order_by("-anio", "-mes").first()
+                ultimo_periodo_por_condominio[condominio.pk] = ultimo
+                saldos_por_condominio[condominio.pk] = (
+                    saldos_acumulados(condominio, ultimo) if ultimo else {}
+                )
+            cuentas.append({
+                "unidad": unidad,
+                "saldo": saldos_por_condominio[condominio.pk].get(
+                    unidad.pk, Decimal("0")
+                ),
+                "ultimo_periodo": ultimo_periodo_por_condominio[condominio.pk],
+            })
+
+    return render(request, "gastos_comunes/cuentas_unidad.html", {
+        "condominios_filtro": condominios,
+        "edificios_filtro": edificios,
+        "filtro_q": termino,
+        "filtro_condominio": condominio_id,
+        "filtro_edificio": edificio_id,
+        "buscar": buscar,
+        "error_busqueda": error_busqueda,
+        "error_filtros": error_filtros,
+        "cuentas": cuentas,
+        "page_obj": page_obj,
+        "page_range": page_range,
+        "querystring": querystring,
+    })
+
+
+@login_required
+def boleta_unidad(request, periodo_id, unidad_id):
+    """Desglose individual de una liquidación, accesible desde administración o residente."""
+    usuario = perfil(request)
+    liquidacion = get_object_or_404(
+        Liquidacion.objects.select_related(
+            "periodo__condominio", "unidad__edificio__condominio"
+        ).prefetch_related("detalles"),
+        periodo_id=periodo_id,
+        unidad_id=unidad_id,
+        periodo__estado=Periodo.Estado.PUBLICADO,
+    )
+    unidad = liquidacion.unidad
+    es_gestion = usuario.rol in ROLES_GESTION
+    if es_gestion:
+        if not usuario.puede_acceder_condominio(unidad.edificio.condominio_id):
+            return HttpResponseForbidden("No tienes acceso a esta liquidación.")
+    elif usuario.rol != Usuario.Rol.RESIDENTE or usuario.pk not in (
+        unidad.dueno_id, unidad.arrendatario_id,
+    ):
+        return HttpResponseForbidden("No tienes acceso a esta liquidación.")
+
+    movimiento = next(
+        (fila for fila in movimientos_cartola(unidad)["movimientos"]
+         if fila["liquidacion"].pk == liquidacion.pk),
+        None,
+    )
+    liquidacion.tiene_ajuste_redondeo = any(
+        detalle.categoria == "redondeo" for detalle in liquidacion.detalles.all()
+    )
+    liquidacion.abonos_aplicados = movimiento["abonos"] if movimiento else []
+    ultimo_periodo = Periodo.objects.filter(
+        condominio=liquidacion.periodo.condominio,
+        estado=Periodo.Estado.PUBLICADO,
+    ).order_by("-anio", "-mes").first()
+    saldos = saldos_acumulados(liquidacion.periodo.condominio, ultimo_periodo)
+    liquidacion.saldo_actual = saldos.get(unidad.pk, Decimal("0"))
+    moras = resumen_mora(liquidacion.periodo.condominio)
+    mora = moras.get(unidad.pk, {})
+    liquidacion.en_mora = liquidacion.saldo_actual > 0 and (
+        mora.get("principal_vencido", Decimal("0")) > 0
+        or mora.get("interes_devengado", Decimal("0")) > 0
+    )
+    conexion = WebpayConexion.objects.filter(
+        condominio=liquidacion.periodo.condominio
+    ).first()
+    pagos_online = PagoOnline.objects.filter(
+        liquidacion=liquidacion, usuario=usuario,
+    ).order_by("-creado")[:10] if not es_gestion else []
+    origen_periodo_id = request.GET.get("volver_periodo", "").strip()
+    origen_periodo = None
+    if es_gestion and origen_periodo_id.isdigit():
+        origen_periodo = Periodo.objects.filter(
+            pk=origen_periodo_id,
+            condominio_id=unidad.edificio.condominio_id,
+        ).first()
+    parametros_origen = request.GET.copy()
+    querystring_origen = parametros_origen.urlencode()
+
+    return render(request, "gastos_comunes/residente_detalle.html", {
+        "periodo": liquidacion.periodo,
+        "liquidaciones": [liquidacion],
+        "unidad_seleccionada": unidad,
+        "es_gestion": es_gestion,
+        "origen_periodo": origen_periodo,
+        "desde_busqueda": request.GET.get("desde_busqueda") == "1" and es_gestion,
+        "querystring_origen": querystring_origen,
+        "es_ultimo_periodo": liquidacion.periodo == ultimo_periodo,
+        "webpay_modo_prueba": conexion.modo_prueba if conexion else True,
+        "puede_pagar_en_linea": bool(not es_gestion and conexion),
+        "pagos_online_configurados": conexion is not None,
+        "pagos_online": pagos_online,
     })
 
 
@@ -288,6 +514,10 @@ def detalle(request, periodo_id):
         saldos = saldos_acumulados(periodo.condominio, periodo)
         moras = resumen_mora(periodo.condominio)
         for liquidacion in liquidaciones:
+            liquidacion.tiene_ajuste_redondeo = any(
+                detalle.categoria == "redondeo"
+                for detalle in liquidacion.detalles.all()
+            )
             if liquidacion.unidad_id not in cartolas_por_unidad:
                 cartolas_por_unidad[liquidacion.unidad_id] = movimientos_cartola(liquidacion.unidad)
             movimiento_boleta = next(
@@ -336,11 +566,22 @@ def detalle(request, periodo_id):
         if accion == "agregar_gasto" and periodo.estado == Periodo.Estado.BORRADOR:
             item_form = ItemGastoForm(request.POST, request.FILES, periodo=periodo)
             if item_form.is_valid():
+                tenia_calculo_previo = periodo.liquidaciones.exists()
                 item = item_form.save(commit=False)
                 item.periodo = periodo
                 try:
                     item.full_clean(); item.save()
-                    messages.success(request, "Gasto agregado al borrador.")
+                    mensaje = "Gasto agregado al borrador."
+                    fallo_calculo = False
+                    if tenia_calculo_previo:
+                        try:
+                            cantidad = calcular_periodo(periodo)
+                            mensaje = f"Gasto agregado y cálculo actualizado para {cantidad} unidades."
+                        except ValidationError as exc:
+                            fallo_calculo = True
+                            messages.warning(request, f"Gasto agregado, pero falta actualizar el cálculo: {error_formulario(exc)}")
+                    if not fallo_calculo:
+                        messages.success(request, mensaje)
                     return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
                 except ValidationError as exc:
                     item_form.add_error(None, error_formulario(exc))
@@ -388,19 +629,29 @@ def detalle(request, periodo_id):
                     return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
         elif accion == "coeficientes" and periodo.estado == Periodo.Estado.BORRADOR:
             try:
+                tenia_calculo_previo = periodo.liquidaciones.exists()
                 resultado = importar_alicuotas(request, periodo)
                 if resultado["actualizadas"]:
-                    messages.success(
-                        request,
+                    texto = (
                         f"Planilla aplicada: {resultado['actualizadas']} unidades cambiaron. "
-                        "El detalle quedó agrupado en el historial administrativo.",
+                        "El detalle quedó agrupado en el historial administrativo."
                     )
+                    if tenia_calculo_previo:
+                        try:
+                            cantidad = calcular_periodo(periodo)
+                            texto += f" Cálculo actualizado para {cantidad} unidades."
+                        except ValidationError as exc:
+                            messages.warning(request, f"Planilla aplicada, pero falta actualizar el cálculo: {error_formulario(exc)}")
+                            texto = None
+                    if texto:
+                        messages.success(request, texto)
                 else:
                     messages.info(request, "La planilla es válida y no contenía cambios nuevos para guardar.")
                 return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
             except (ValueError, ValidationError, KeyError, InvalidOperation, UnicodeDecodeError) as exc:
                 messages.error(request, f"No se importó el archivo: {error_formulario(exc)}")
         elif accion == "alicuotas_iguales" and periodo.estado == Periodo.Estado.BORRADOR:
+            tenia_calculo_previo = periodo.liquidaciones.exists()
             unidades_activas = list(Unidad.objects.filter(
                 edificio__condominio=periodo.condominio,
                 edificio__activo=True,
@@ -410,16 +661,10 @@ def detalle(request, periodo_id):
                 messages.error(request, "El condominio no tiene unidades activas para asignar alícuotas.")
             else:
                 suma_antes = sum((u.alicuota or Decimal("0") for u in unidades_activas), Decimal("0"))
-                precision = Decimal("0.000001")
-                valor_base = (Decimal("100") / len(unidades_activas)).quantize(
-                    precision, rounding=ROUND_HALF_UP
-                )
-                diferencia = int(((Decimal("100") - valor_base * len(unidades_activas)) / precision).to_integral_value())
-                ajuste = precision if diferencia > 0 else -precision
                 cambios = []
-                for indice, unidad in enumerate(unidades_activas):
+                propuestas = proponer_alicuotas_iguales(unidades_activas)
+                for unidad, nueva in propuestas:
                     anterior = unidad.alicuota
-                    nueva = valor_base + (ajuste if indice < abs(diferencia) else Decimal("0"))
                     unidad.alicuota = nueva
                     if anterior != nueva:
                         cambios.append({
@@ -431,6 +676,8 @@ def detalle(request, periodo_id):
                 suma_despues = sum((u.alicuota or Decimal("0") for u in unidades_activas), Decimal("0"))
                 with transaction.atomic():
                     Unidad.objects.bulk_update(unidades_activas, ["alicuota"])
+                    periodo.condominio.alicuotas_iguales_automaticas = True
+                    periodo.condominio.save(update_fields=["alicuotas_iguales_automaticas"])
                     registrar_resumen_alicuotas(
                         periodo.condominio,
                         "Asignación de partes iguales",
@@ -438,21 +685,49 @@ def detalle(request, periodo_id):
                         suma_antes,
                         suma_despues,
                     )
+                mensaje_recalculo = ""
+                if tenia_calculo_previo:
+                    try:
+                        cantidad = calcular_periodo(periodo)
+                        mensaje_recalculo = f" El cálculo se actualizó para {cantidad} unidades."
+                    except ValidationError as exc:
+                        messages.warning(request, f"Alícuotas iguales guardadas, pero falta actualizar el cálculo: {error_formulario(exc)}")
                 messages.success(
                     request,
                     f"Se asignaron alícuotas iguales a {len(unidades_activas)} unidades activas. "
-                    "La suma queda en 100%; puedes cambiar los valores según el reglamento.",
+                    f"La suma queda en 100%; puedes cambiar los valores según el reglamento.{mensaje_recalculo}",
                 )
                 return redirect(f"{reverse('gastos_comunes:detalle', kwargs={'periodo_id': periodo.pk})}?alicuotas_actualizadas=1#alicuotas-unidades")
         elif accion == "lecturas" and periodo.estado == Periodo.Estado.BORRADOR:
+            tenia_calculo_previo = periodo.liquidaciones.exists()
             try:
                 cantidad = importar_lecturas(request, periodo)
-                messages.success(request, f"Se importaron {cantidad} lecturas.")
+                if tenia_calculo_previo:
+                    try:
+                        unidades_calculadas = calcular_periodo(periodo)
+                        messages.success(request, f"Se importaron {cantidad} lecturas y el cálculo se actualizó para {unidades_calculadas} unidades.")
+                    except ValidationError as exc:
+                        messages.warning(request, f"Se importaron {cantidad} lecturas, pero falta actualizar el cálculo: {error_formulario(exc)}")
+                else:
+                    messages.success(request, f"Se importaron {cantidad} lecturas.")
                 return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
             except (ValueError, ValidationError, KeyError, InvalidOperation, UnicodeDecodeError) as exc:
                 messages.error(request, f"No se importaron las lecturas: {error_formulario(exc)}")
 
-    liquidaciones = list(periodo.liquidaciones.select_related("unidad", "unidad__edificio").prefetch_related("pagos", "detalles").order_by("unidad__edificio__numero", "unidad__numero_unidad"))
+    liquidaciones_qs = periodo.liquidaciones.select_related(
+        "unidad", "unidad__edificio",
+    ).prefetch_related("pagos", "detalles")
+    borrador_desactualizado = False
+    if periodo.estado == Periodo.Estado.BORRADOR:
+        liquidaciones_qs = liquidaciones_qs.filter(
+            unidad__activo=True,
+            unidad__edificio__activo=True,
+        )
+        try:
+            validar_calculo_actual(periodo)
+        except ValidationError:
+            borrador_desactualizado = True
+    liquidaciones = list(liquidaciones_qs.order_by("unidad__edificio__numero", "unidad__numero_unidad"))
     saldos = saldos_acumulados(periodo.condominio, periodo) if periodo.estado == Periodo.Estado.PUBLICADO else {}
     moras = resumen_mora(periodo.condominio) if periodo.estado == Periodo.Estado.PUBLICADO else {}
     grupos_por_edificio = {}
@@ -491,6 +766,25 @@ def detalle(request, periodo_id):
         edificio__activo=True,
         activo=True,
     ).only("alicuota"))
+    unidades_activas_qs = Unidad.objects.filter(
+        edificio__condominio=periodo.condominio,
+        edificio__activo=True,
+        activo=True,
+    )
+    edificios_con_unidades_activas = Edificio.objects.filter(
+        condominio=periodo.condominio,
+        activo=True,
+        unidades__activo=True,
+    ).distinct()
+    gastos_dirigidos_a_inactivas = periodo.gastos.filter(
+        alcance=ItemGasto.Alcance.UNIDAD,
+    ).exclude(unidad_id__in=unidades_activas_qs.values("id")).count()
+    gastos_de_edificios_sin_unidades = periodo.gastos.filter(
+        alcance=ItemGasto.Alcance.EDIFICIO,
+    ).exclude(edificio_id__in=edificios_con_unidades_activas.values("id")).count()
+    lecturas_de_unidades_inactivas = periodo.lecturas.exclude(
+        unidad_id__in=unidades_activas_qs.values("id"),
+    ).count()
     alicuotas_configuradas = sum(1 for unidad in unidades_activas if unidad.alicuota is not None)
     suma_alicuotas = sum((unidad.alicuota or Decimal("0") for unidad in unidades_activas), Decimal("0"))
     ultimo_periodo = Periodo.objects.filter(condominio=periodo.condominio, estado=Periodo.Estado.PUBLICADO).order_by("-anio", "-mes").first()
@@ -508,6 +802,12 @@ def detalle(request, periodo_id):
         "item_form": item_form, "pago_form": pago_form,
         "es_gestion": True, "unidades_sin_alicuota": Unidad.objects.filter(edificio__condominio=periodo.condominio, edificio__activo=True, activo=True, alicuota__isnull=True).count(),
         "unidades_activas_count": len(unidades_activas),
+        "cargos_excluidos_unidades_inactivas": (
+            gastos_dirigidos_a_inactivas
+            + gastos_de_edificios_sin_unidades
+            + lecturas_de_unidades_inactivas
+        ),
+        "borrador_desactualizado": borrador_desactualizado,
         "alicuotas_configuradas": alicuotas_configuradas,
         "suma_alicuotas": suma_alicuotas,
         "today": timezone.localdate(),
@@ -683,11 +983,14 @@ def iniciar_pago_online(request, liquidacion_id):
                 else:
                     if intento_abierto.monto != monto:
                         messages.error(request, "Ya hay un pago en línea pendiente para esta unidad. Espera su resultado antes de iniciar otro.")
-                        return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
-                    return render(request, "gastos_comunes/webpay_redirect.html", {
-                        "url_webpay": intento_abierto.url_pago,
-                        "token_webpay": intento_abierto.token_webpay,
-                    })
+                        return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
+                    messages.info(
+                        request,
+                        "Ya hay un formulario de Webpay abierto para esta unidad. "
+                        "Continúa en la pestaña original; no abras otro para el mismo pago. "
+                        "Si cerraste esa pestaña, espera hasta 10 minutos desde que comenzó el intento y vuelve a consultar.",
+                    )
+                    return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
             else:
                 # Estados no concluyentes no autorizan un segundo cobro.
                 messages.error(
@@ -700,17 +1003,67 @@ def iniciar_pago_online(request, liquidacion_id):
         if intento_abierto:
             if intento_abierto.monto != monto:
                 messages.error(request, "Ya hay un pago en línea pendiente para esta unidad. Revisa su estado antes de iniciar otro.")
-                return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+                return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
             if intento_abierto.url_pago and intento_abierto.token_webpay:
-                return render(request, "gastos_comunes/webpay_redirect.html", {
-                    "url_webpay": intento_abierto.url_pago,
-                    "token_webpay": intento_abierto.token_webpay,
-                })
-            pago = intento_abierto
-        else:
-            pago = PagoOnline.objects.create(liquidacion=liquidacion, usuario=usuario, monto=monto, proveedor=PagoOnline.Proveedor.WEBPAY)
+                messages.info(
+                    request,
+                    "Ya hay un formulario de Webpay abierto para esta unidad. "
+                    "Continúa en la pestaña original; no abras otro para el mismo pago.",
+                )
+                return redirect("gastos_comunes:pago_resultado", pago_id=intento_abierto.referencia_externa)
+            transcurrido = timezone.now() - intento_abierto.creado
+            if transcurrido < WEBPAY_SETUP_TIMEOUT:
+                messages.info(
+                    request,
+                    "Estamos preparando el intento de pago. Espera un momento y consulta su estado antes de volver a intentarlo.",
+                )
+                return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+            intento_abierto.estado = PagoOnline.Estado.CANCELADO
+            intento_abierto.detalle_estado = "webpay_setup_timeout"
+            intento_abierto.save(update_fields=["estado", "detalle_estado", "actualizado"])
+            intento_abierto = None
+
+    if not intento_abierto:
+        # Bloquea la liquidación mientras se crea la reserva local del intento.
+        # Así, dos POST casi simultáneos no pueden iniciar dos sesiones Webpay.
+        try:
+            with transaction.atomic():
+                Liquidacion.objects.select_for_update().get(pk=liquidacion.pk)
+                intento_concurrente = PagoOnline.objects.filter(
+                    liquidacion=liquidacion,
+                    estado__in=[PagoOnline.Estado.CREADO, PagoOnline.Estado.PENDIENTE],
+                ).order_by("-creado").first()
+                if intento_concurrente:
+                    if intento_concurrente.usuario_id == usuario.pk:
+                        messages.info(
+                            request,
+                            "Ya se está procesando un intento para esta unidad. Revisa su estado antes de volver a pagar.",
+                        )
+                        return redirect("gastos_comunes:pago_resultado", pago_id=intento_concurrente.referencia_externa)
+                    messages.info(request, "Ya hay un intento abierto para esta unidad. Espera su resultado antes de iniciar otro.")
+                    return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
+                pago = PagoOnline.objects.create(
+                    liquidacion=liquidacion,
+                    usuario=usuario,
+                    monto=monto,
+                    proveedor=PagoOnline.Proveedor.WEBPAY,
+                )
+        except IntegrityError:
+            # La restricción única es la última barrera cuando dos solicitudes
+            # llegan a la vez, incluso en motores que no bloquean filas.
+            intento_concurrente = PagoOnline.objects.filter(
+                liquidacion=liquidacion,
+                estado__in=[PagoOnline.Estado.CREADO, PagoOnline.Estado.PENDIENTE],
+            ).order_by("-creado").first()
+            if not intento_concurrente:
+                raise
+            if intento_concurrente.usuario_id == usuario.pk:
+                messages.info(request, "Ya se está procesando un intento para esta unidad. Revisa su estado antes de volver a pagar.")
+                return redirect("gastos_comunes:pago_resultado", pago_id=intento_concurrente.referencia_externa)
+            messages.info(request, "Ya hay un intento abierto para esta unidad. Espera su resultado antes de iniciar otro.")
+            return redirect("gastos_comunes:detalle", periodo_id=liquidacion.periodo_id)
     else:
-        pago = PagoOnline.objects.create(liquidacion=liquidacion, usuario=usuario, monto=monto, proveedor=PagoOnline.Proveedor.WEBPAY)
+        pago = intento_abierto
 
     sitio_url = getattr(settings, "SITIO_URL", "")
     if conexion.modo_prueba and not sitio_url.startswith("https://"):
@@ -762,6 +1115,23 @@ def resultado_pago_online(request, pago_id):
                     estado = confirmar_webpay(conexion, pago.token_webpay)
                     registrar_diagnostico_webpay(pago, estado)
                 pago = actualizar_estado_webpay(pago, estado)
+                if (
+                    estado.get("status") == "INITIALIZED"
+                    and pago.estado == PagoOnline.Estado.PENDIENTE
+                    and timezone.now() - pago.creado >= WEBPAY_CHECKOUT_TIMEOUT
+                ):
+                    pago.estado = PagoOnline.Estado.CANCELADO
+                    pago.detalle_estado = "webpay_checkout_expired"
+                    pago.save(update_fields=["estado", "detalle_estado", "actualizado"])
+                    messages.info(
+                        request,
+                        "Webpay confirmó que el formulario venció sin completarse. Ya puedes volver a intentar el pago.",
+                    )
+                elif estado.get("status") == "INITIALIZED":
+                    messages.info(
+                        request,
+                        "Webpay todavía mantiene activo este intento. Si el formulario sigue abierto, termínalo en esa pestaña; no abras otro pago en paralelo.",
+                    )
             else:
                 logger.error(
                     "No hay configuración Webpay para consultar el pago %s.",
@@ -1176,6 +1546,9 @@ def importar_alicuotas(request, periodo):
         suma_despues,
         filas_sin_cambio=len(vistas) - len(cambios),
     )
+    if periodo.condominio.alicuotas_iguales_automaticas:
+        periodo.condominio.alicuotas_iguales_automaticas = False
+        periodo.condominio.save(update_fields=["alicuotas_iguales_automaticas"])
     return {"actualizadas": len(cambios), "sin_cambio": len(vistas) - len(cambios)}
 
 

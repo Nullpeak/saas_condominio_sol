@@ -263,6 +263,7 @@
 
     </div>
 
+    <div id="resultadoCambioHorario" class="alert alert-success d-none" role="status" aria-live="polite"></div>
 
     <!-- AYUDA -->
     <div class="alert alert-light border calendar-help mb-3">
@@ -1653,6 +1654,10 @@
             block.dataset.end =
                 data.hora_fin;
 
+            if (data.reservas_canceladas) {
+                mostrarAvisoCambioHorario(data.mensaje);
+            }
+
 
             posicionarHorarioBlock(
                 block
@@ -2118,6 +2123,10 @@
 
             }
 
+            if (data.reservas_canceladas) {
+                mostrarAvisoCambioHorario(data.mensaje);
+            }
+
         } catch (error) {
 
             console.error(error);
@@ -2183,6 +2192,14 @@
      */
 
     let horarioAEliminar = null;
+
+
+    function mostrarAvisoCambioHorario(mensaje) {
+        const aviso = document.getElementById("resultadoCambioHorario");
+        aviso.textContent = mensaje;
+        aviso.classList.remove("d-none");
+        aviso.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
 
 
     /*
@@ -2258,19 +2275,23 @@
                 );
 
 
-            if (
-                response.ok
-            ) {
+            const data = await response.json();
 
-                window.location.reload();
-
+            if (response.ok && data.ok) {
+                document.querySelector(
+                    `.horario-block[data-id="${horarioAEliminar}"]`
+                )?.remove();
+                bootstrap.Modal.getInstance(
+                    document.getElementById("eliminarHorarioModal")
+                )?.hide();
+                horarioAEliminar = null;
+                mostrarAvisoCambioHorario(data.mensaje);
                 return;
-
             }
 
 
             alert(
-                "No fue posible eliminar el horario."
+                data.error || "No fue posible eliminar el horario."
             );
 
 

@@ -22,6 +22,6 @@
     </td>
     <td style="padding:12px; border-bottom:1px solid #e2e8f0; white-space:nowrap;">
         <a href="{% url 'unidad_editar' unidad.id %}" class="button">Editar</a>
-        <form method="post" action="{% url 'unidad_cambiar_estado' unidad.id %}" style="display:inline-block; margin-left:6px;">{% csrf_token %}<button class="button" type="submit">{% if unidad.activo %}Desactivar{% else %}Reactivar{% endif %}</button></form>
+        <form method="post" action="{% url 'unidad_cambiar_estado' unidad.id %}" style="display:inline-block; margin-left:6px;" onsubmit="return confirm('{% if unidad.activo %}¿Desactivar la unidad {{ unidad.numero_unidad|escapejs }}? Se conservará su historial, dejará de recibir nuevos gastos comunes y se actualizarán los borradores calculados.{% else %}¿Reactivar la unidad {{ unidad.numero_unidad|escapejs }}? Volverá a incluirse en nuevos gastos comunes y en el cálculo de alícuotas.{% endif %}');">{% csrf_token %}<button class="btn {% if unidad.activo %}btn-outline-danger{% else %}btn-outline-success{% endif %}" type="submit">{% if unidad.activo %}Desactivar{% else %}Reactivar{% endif %}</button></form>
     </td>
 </tr>

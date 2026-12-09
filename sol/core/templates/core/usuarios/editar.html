@@ -241,25 +241,30 @@ Editar usuario
                 Rol
             </label>
 
-            <select
-                id="rol"
-                name="rol"
-                required
-                style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 7px;"
-            >
+            {% if rol_super_reservado %}
+                <div class="form-control bg-light" aria-readonly="true">Súper administrador · rol reservado</div>
+                <div class="form-text">Este rol no se puede asignar ni cambiar desde la edición normal de usuarios.</div>
+            {% else %}
+                <select
+                    id="rol"
+                    name="rol"
+                    required
+                    style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 7px;"
+                >
 
-                {% for rol in roles %}
+                    {% for rol in roles %}
 
-                    <option
-                        value="{{ rol.id }}"
-                        {% if usuario.rol == rol.id %}selected{% endif %}
-                    >
-                        {{ rol.nombre }}
-                    </option>
+                        <option
+                            value="{{ rol.id }}"
+                            {% if usuario.rol == rol.id %}selected{% endif %}
+                        >
+                            {{ rol.nombre }}
+                        </option>
 
-                {% endfor %}
+                    {% endfor %}
 
-            </select>
+                </select>
+            {% endif %}
 
         </div>
 

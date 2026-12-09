@@ -19,6 +19,7 @@ from django.db import transaction
 from django.db.models import Count, OuterRef, Prefetch, Q, Subquery, Sum
 from django.core.exceptions import ValidationError
 from django.http import HttpResponseForbidden, JsonResponse
+from django.views.decorators.http import require_GET
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from launch.guards import setup_disponible
@@ -32,6 +33,7 @@ from visitas.models import Visita
 from mantenimientos.models import ElementoMantenimiento, RegistroMantenimiento
 from .paginacion import paginar
 from invitaciones.models import Invitacion
+from .servicios import cancelar_reservas_fuera_de_horario
 
 from .validators import *
 from .numeracion import COMPACTO, MAX_VIVIENDAS_COMPACTO, nombre_edificio
@@ -1389,7 +1391,8 @@ def usuario_editar(request, usuario_id):
         if es_super_administrador(usuario):
             return redirect("usuarios_lista")
 
-    roles = lista_roles()
+    rol_super_reservado = usuario.rol == Usuario.Rol.SUPER
+    roles = [rol for rol in lista_roles() if rol.id != Usuario.Rol.SUPER]
 
     condominios = usuario_actual.condominios_asignados().filter(activo=True)
 
@@ -1475,11 +1478,20 @@ def usuario_editar(request, usuario_id):
                     "El correo electrónico ya está registrado."
                 )
 
-        rol = None
+        rol = Usuario.Rol.SUPER if rol_super_reservado else None
 
-        if not rol_id:
+        if rol_super_reservado:
+            # El rol de súper administrador se mantiene reservado y no se cambia
+            # desde la edición normal de usuarios.
+            pass
+        elif not rol_id:
             errores.append(
                 "Debes seleccionar un rol."
+            )
+
+        elif rol_id == Usuario.Rol.SUPER:
+            errores.append(
+                "No se puede asignar el rol de Súper administrador desde la edición de usuarios."
             )
 
         elif rol_id in Usuario.Rol.values:
@@ -1560,6 +1572,7 @@ def usuario_editar(request, usuario_id):
             "usuario_actual": usuario_actual,
             "usuario": usuario,
             "roles": roles,
+            "rol_super_reservado": rol_super_reservado,
             "condominios": condominios,
             "errores": errores,
             "datos": request.POST,
@@ -1571,6 +1584,7 @@ def usuario_editar(request, usuario_id):
         "usuario_actual": usuario_actual,
         "usuario": usuario,
         "roles": roles,
+        "rol_super_reservado": rol_super_reservado,
         "condominios": condominios,
         "condominios_asignados_usuario": list(usuario.condominios_administrados.values_list("id", flat=True)),
     })
@@ -2105,13 +2119,11 @@ def unidad_editar(request, unidad_id):
         if not usuario_actual.puede_acceder_condominio(condominio.id):
             return redirect("condominios_lista")
 
-    usuarios = Usuario.objects.filter(
-        condominio=condominio,
-        activo=True,
-        rol=Usuario.Rol.RESIDENTE
-    ).order_by(
-        "apellido",
-        "nombre"
+    condominios_visibles = usuario_actual.condominios_asignados().filter(activo=True)
+    residentes_visibles = (
+        Q(condominio__in=condominios_visibles)
+        | Q(unidades_propias__edificio__condominio__in=condominios_visibles)
+        | Q(unidades_arrendadas__edificio__condominio__in=condominios_visibles)
     )
 
     if request.method == "POST":
@@ -2132,12 +2144,12 @@ def unidad_editar(request, unidad_id):
         if dueno_id:
 
             try:
-                dueno = Usuario.objects.get(
+                dueno = Usuario.objects.filter(
+                    residentes_visibles,
                     id=int(dueno_id),
-                    condominio=condominio,
                     activo=True,
                     rol=Usuario.Rol.RESIDENTE
-                )
+                ).distinct().get()
 
             except (
                 Usuario.DoesNotExist,
@@ -2150,12 +2162,12 @@ def unidad_editar(request, unidad_id):
         if arrendatario_id:
 
             try:
-                arrendatario = Usuario.objects.get(
+                arrendatario = Usuario.objects.filter(
+                    residentes_visibles,
                     id=int(arrendatario_id),
-                    condominio=condominio,
                     activo=True,
                     rol=Usuario.Rol.RESIDENTE
-                )
+                ).distinct().get()
 
             except (
                 Usuario.DoesNotExist,
@@ -2184,7 +2196,6 @@ def unidad_editar(request, unidad_id):
             {
                 "usuario_actual": usuario_actual,
                 "unidad": unidad,
-                "usuarios": usuarios,
                 "errores": errores,
             }
         )
@@ -2195,9 +2206,64 @@ def unidad_editar(request, unidad_id):
         {
             "usuario_actual": usuario_actual,
             "unidad": unidad,
-            "usuarios": usuarios,
         }
     )
+
+
+@login_required
+@require_GET
+def unidad_residentes_buscar(request, unidad_id):
+    """Busca residentes disponibles para asignar como dueño o arrendatario."""
+    usuario_actual = obtener_usuario(request)
+    if not puede_gestionar_condominio(usuario_actual):
+        return JsonResponse({"resultados": []}, status=403)
+
+    unidad = get_object_or_404(
+        Unidad.objects.select_related("edificio__condominio"), pk=unidad_id
+    )
+    condominio = unidad.edificio.condominio
+    if not usuario_actual.puede_acceder_condominio(condominio.pk):
+        return JsonResponse({"resultados": []}, status=403)
+
+    consulta = request.GET.get("q", "").strip()
+    if len(consulta) < 2:
+        return JsonResponse({"resultados": []})
+
+    condominios_visibles = usuario_actual.condominios_asignados().filter(activo=True)
+    relacionados = (
+        Q(condominio__in=condominios_visibles)
+        | Q(unidades_propias__edificio__condominio__in=condominios_visibles)
+        | Q(unidades_arrendadas__edificio__condominio__in=condominios_visibles)
+    )
+    residentes = Usuario.objects.filter(
+        relacionados, activo=True, rol=Usuario.Rol.RESIDENTE
+    )
+    campos = (
+        "nombre", "nombre2", "apellido", "apellido2", "rut", "email"
+    )
+    for termino in consulta.split():
+        coincidencia = Q()
+        for campo in campos:
+            coincidencia |= Q(**{f"{campo}__icontains": termino})
+        residentes = residentes.filter(coincidencia)
+
+    resultados = []
+    for residente in residentes.select_related("condominio").distinct().order_by(
+        "apellido", "apellido2", "nombre", "id"
+    )[:20]:
+        nombre = " ".join(
+            parte for parte in (
+                residente.nombre, residente.nombre2,
+                residente.apellido, residente.apellido2,
+            ) if parte
+        )
+        resultados.append({
+            "id": residente.pk,
+            "nombre": nombre,
+            "rut": residente.rut or "Sin RUT",
+            "condominio": residente.condominio.nombre if residente.condominio_id else "",
+        })
+    return JsonResponse({"resultados": resultados})
 
 
 # ============================== ÁREAS COMUNES ==============================
@@ -2918,12 +2984,24 @@ def area_comun_horario_actualizar(request, horario_id):
             status=400
         )
 
-    horario.save(
-        update_fields=[
-            "dia_semana",
-            "hora_inicio",
-            "hora_fin",
-        ]
+    with transaction.atomic():
+        horario.save(
+            update_fields=[
+                "dia_semana",
+                "hora_inicio",
+                "hora_fin",
+            ]
+        )
+        reservas_canceladas = cancelar_reservas_fuera_de_horario(
+            area,
+            actor=usuario_actual,
+        )
+
+    mensaje = (
+        f"Horario actualizado. Se cancelaron {reservas_canceladas} reserva(s) "
+        "futura(s) que quedaron fuera de la disponibilidad; se notificó a sus residentes."
+        if reservas_canceladas
+        else "Horario actualizado. No hubo reservas futuras que cancelar."
     )
 
     return JsonResponse(
@@ -2932,6 +3010,8 @@ def area_comun_horario_actualizar(request, horario_id):
             "dia_semana": horario.dia_semana,
             "hora_inicio": horario.hora_inicio.strftime("%H:%M"),
             "hora_fin": horario.hora_fin.strftime("%H:%M"),
+            "reservas_canceladas": reservas_canceladas,
+            "mensaje": mensaje,
         }
     )
 
@@ -2959,8 +3039,23 @@ def area_comun_horario_eliminar(request, horario_id):
         return redirect("condominios_lista")
 
     if request.method == "POST":
-
-        horario.delete()
+        with transaction.atomic():
+            horario.delete()
+            reservas_canceladas = cancelar_reservas_fuera_de_horario(
+                area,
+                actor=usuario_actual,
+            )
+        mensaje = (
+            f"Horario eliminado. Se cancelaron {reservas_canceladas} reserva(s) "
+            "futura(s) que quedaron fuera de la disponibilidad; se notificó a sus residentes."
+            if reservas_canceladas
+            else "Horario eliminado. No hubo reservas futuras que cancelar."
+        )
+        return JsonResponse({
+            "ok": True,
+            "reservas_canceladas": reservas_canceladas,
+            "mensaje": mensaje,
+        })
 
     return redirect(
         "area_comun_horarios",
@@ -4927,5 +5022,16 @@ def unidad_cambiar_estado(request, unidad_id):
     unidad.activo = not unidad.activo
     unidad.desactivada_por_edificio = False  # un cambio a mano manda sobre el del edificio
     unidad.save(update_fields=["activo", "desactivada_por_edificio"])
-    messages.success(request, "Unidad reactivada." if unidad.activo else "Unidad desactivada.")
+    actualizar_alicuotas_iguales(unidad.edificio.condominio)
+    programar_recalculo_borradores(unidad.edificio.condominio_id)
+    if unidad.activo:
+        messages.success(
+            request,
+            f"Unidad {unidad.numero_unidad} reactivada. Se incluirá en los próximos gastos comunes y en el cálculo de alícuotas.",
+        )
+    else:
+        messages.success(
+            request,
+            f"Unidad {unidad.numero_unidad} desactivada. Su historial se conservó y ya no recibirá nuevos gastos comunes.",
+        )
     return redirect("unidades_lista", edificio_id=unidad.edificio_id)
