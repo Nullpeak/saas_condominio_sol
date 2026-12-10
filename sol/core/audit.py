@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
@@ -146,6 +146,67 @@ def registrar_resumen_liquidacion(periodo, unidades, total_anterior, total_nuevo
         objeto=nombre,
         campos=cambios,
     )
+
+
+def agrupar_eventos_creacion_condominio(condominio):
+    """Vincula la auditoría de cada edificio al evento que creó el condominio."""
+    padre = HistorialAdministrativo.objects.filter(
+        modelo="Condominio",
+        accion=HistorialAdministrativo.Accion.CREAR,
+        objeto_id=str(condominio.pk),
+        condominio_id=condominio.pk,
+    ).order_by("-creado", "-pk").first()
+    if padre is None:
+        return 0
+
+    edificios = {
+        str(edificio.pk): edificio
+        for edificio in condominio.edificios_set.all().only("pk", "nombre", "numero")
+    }
+    eventos = HistorialAdministrativo.objects.filter(
+        actor_id=padre.actor_id,
+        condominio_id=condominio.pk,
+        modelo="Edificio",
+        accion=HistorialAdministrativo.Accion.ACTUALIZAR,
+        agrupado_en__isnull=True,
+        creado__gte=padre.creado,
+        creado__lte=padre.creado + timedelta(seconds=30),
+    ).order_by("creado", "pk")
+
+    vinculados = []
+    resumen = []
+    for evento in eventos:
+        edificio = edificios.get(evento.objeto_id)
+        if edificio is None:
+            continue
+        detalle = "; ".join(
+            f"{cambio.get('campo', 'Dato')}: {cambio.get('despues', '—')}"
+            for cambio in (evento.campos or [])
+            if isinstance(cambio, dict)
+        )
+        resumen.append({
+            "campo": f"{edificio.nombre} (edificio {edificio.numero})",
+            "antes": "—",
+            "despues": detalle or "Configurado",
+        })
+        evento.agrupado_en = padre
+        vinculados.append(evento)
+
+    if not vinculados:
+        return 0
+
+    padre.campos = [
+        *(padre.campos or []),
+        {
+            "campo": "Edificios configurados",
+            "antes": "—",
+            "despues": str(len(vinculados)),
+        },
+        *resumen,
+    ]
+    padre.save(update_fields=["campos"])
+    HistorialAdministrativo.objects.bulk_update(vinculados, ["agrupado_en"])
+    return len(vinculados)
 
 
 def _nombres_campos(modelo):

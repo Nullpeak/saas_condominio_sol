@@ -11,6 +11,7 @@ from django.utils import timezone
 from launch.ciudades import ciudades_chile
 
 from . import numeracion
+from .audit import agrupar_eventos_creacion_condominio
 from .models import Ciudad, Condominio, EspacioEstacionamiento, Reservacion
 
 
@@ -106,4 +107,5 @@ def crear_condominio(datos):
                 for n in range(siguiente_estacionamiento, siguiente_estacionamiento + cantidad)
             ])
             siguiente_estacionamiento += cantidad
+    agrupar_eventos_creacion_condominio(condominio)
     return condominio
