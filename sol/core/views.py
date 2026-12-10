@@ -354,7 +354,7 @@ def inicio(request):
         contexto["alertas_superadmin"] = alertas_superadmin
         contexto["actividad_superadmin"] = HistorialAdministrativo.objects.select_related(
             "actor", "condominio"
-        ).order_by("-creado", "-pk")[:8]
+        ).filter(agrupado_en__isnull=True).order_by("-creado", "-pk")[:8]
         contexto["condominios_uso_superadmin"] = condominios_con_uso[:8]
     if usuario.rol == Usuario.Rol.RESIDENTE:
         unidades_residente = Unidad.objects.filter(
@@ -777,7 +777,9 @@ def historial_administrativo(request):
         return redirect("inicio")
 
     condominios = actor.condominios_asignados().filter(activo=True).order_by("nombre")
-    historial = HistorialAdministrativo.objects.select_related("actor", "condominio")
+    historial = HistorialAdministrativo.objects.select_related("actor", "condominio").filter(
+        agrupado_en__isnull=True
+    )
     if actor.rol != Usuario.Rol.SUPER:
         historial = historial.filter(condominio__in=condominios)
 

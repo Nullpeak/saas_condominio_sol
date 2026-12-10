@@ -800,6 +800,10 @@ class HistorialAdministrativo(models.Model):
     objeto_id = models.CharField(max_length=80)
     objeto = models.CharField(max_length=180)
     campos = models.JSONField(default=list, blank=True)
+    agrupado_en = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="eventos_agrupados",
+    )
 
     class Meta:
         ordering = ["-creado", "-id"]
