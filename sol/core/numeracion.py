@@ -6,16 +6,20 @@ Ejemplos para el edificio 1, piso 3, posición 2:
     compacto     -> 1-32    (piso + posición con el mínimo de dígitos; así funcionaba antes)
     dos_digitos  -> 1-302   (posición siempre con al menos dos dígitos: el clásico "depto 302")
     letra        -> A-302   (edificio con letra en vez de número)
+    letra_corto  -> A-32    (edificio con letra y piso + posición compactos)
 """
 
 COMPACTO = "compacto"
 DOS_DIGITOS = "dos_digitos"
 LETRA = "letra"
+LETRA_COMPACTO = "letra_corto"
+FORMATOS_CORTOS = (COMPACTO, LETRA_COMPACTO)
 
 FORMATOS = (
     (DOS_DIGITOS, "1-302"),
     (COMPACTO, "1-32"),
     (LETRA, "A-302"),
+    (LETRA_COMPACTO, "A-32"),
 )
 
 
@@ -34,7 +38,7 @@ def letra_edificio(numero):
 
 
 def etiqueta_edificio(numero, formato):
-    return letra_edificio(numero) if formato == LETRA else str(numero)
+    return letra_edificio(numero) if formato in (LETRA, LETRA_COMPACTO) else str(numero)
 
 
 def nombre_edificio(numero, formato):
@@ -43,6 +47,6 @@ def nombre_edificio(numero, formato):
 
 def numero_unidad(formato, edificio_numero, piso, posicion, viviendas_por_piso):
     ancho = len(str(viviendas_por_piso or posicion))
-    if formato != COMPACTO:
+    if formato not in FORMATOS_CORTOS:
         ancho = max(2, ancho)
     return f"{etiqueta_edificio(edificio_numero, formato)}-{piso}{posicion:0{ancho}d}"

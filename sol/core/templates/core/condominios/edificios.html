@@ -3,10 +3,41 @@
 {% block title %}Edificios | {{ condominio.nombre }}{% endblock %}
 {% block page_title %}Edificios{% endblock %}
 
+{% block extra_css %}
+<style>
+    .mini-distribucion { margin: 0 0 18px; }
+    .mini-titulo { margin: 0 0 7px; font-size: 13px; font-weight: 700; color: #42566a; }
+    .mini-leyenda { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 8px; color: #68798a; font-size: 10px; }
+    .mini-leyenda span { display: inline-flex; align-items: center; gap: 5px; }
+    .mini-muestra { display: inline-block; width: 11px; height: 11px; border: 1px solid #68a998; border-radius: 3px; background: #e2f2ed; }
+    .mini-muestra.inactiva { border-color: #bbc5ce; background: #edf0f2; }
+    .mini-piso { display: grid; grid-template-columns: 50px minmax(0, 1fr) 62px; gap: 7px; align-items: center; min-height: 43px; padding: 6px 7px; border-radius: 7px; background: #fff; }
+    .mini-piso + .mini-piso { margin-top: 4px; }
+    .mini-piso-alterno { background: #f1f4f6; }
+    .mini-piso-nombre { color: #4b6073; font-size: 11px; font-weight: 700; }
+    .mini-planta { display: grid; grid-template-columns: repeat(auto-fit, minmax(27px, 1fr)); gap: 4px; }
+    .mini-unidad { display: grid; place-items: center; min-width: 0; min-height: 25px; border: 1px solid #73ad9e; border-radius: 4px; background: #e2f2ed; color: #176e5e; font-size: 9px; font-weight: 700; font-style: normal; }
+    .mini-unidad.inactiva { border-color: #bcc6cf; background: #e9edf0; color: #73808b; text-decoration: line-through; }
+    .mini-cantidad { text-align: right; color: #516577; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .mini-cantidad.cero { color: #748292; }
+    .mini-vacio { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 8px; border: 1px dashed #c4cdd4; border-radius: 6px; color: #718091; font-size: 10px; }
+    .mini-vacio strong { color: #54697c; font-size: 14px; }
+    @media (max-width: 420px) {
+        .mini-piso { grid-template-columns: 45px minmax(0, 1fr) 56px; gap: 5px; padding: 5px; }
+        .mini-planta { grid-template-columns: repeat(auto-fit, minmax(23px, 1fr)); gap: 3px; }
+        .mini-unidad { min-height: 23px; font-size: 8px; }
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <header class="page-intro d-flex flex-wrap justify-content-between align-items-end gap-3">
-    <div><a class="btn btn-link px-0 py-0 mb-2" href="{% url 'condominios_lista' %}">← Volver a condominios</a><h1>{{ condominio.nombre }}</h1><p>{{ condominio.direccion }} · {{ edificios|length }} edificio{{ edificios|length|pluralize }}</p></div>
-    <a class="btn btn-outline-secondary" href="{% url 'condominio_editar' condominio.id %}">Configurar condominio</a>
+    <div>
+        <a class="button button-secondary mb-3" href="{% url 'condominios_lista' %}">← Volver a condominios</a>
+        <h1>{{ condominio.nombre }}</h1>
+        <p class="mb-0">{{ condominio.direccion }} · {{ edificios|length }} edificio{{ edificios|length|pluralize }}</p>
+    </div>
+    <a class="button button-secondary" href="{% url 'condominio_editar' condominio.id %}">Configurar condominio</a>
 </header>
 
 <section class="card">
@@ -17,18 +48,39 @@
                     <article class="card h-100 border shadow-sm">
                         <div class="card-body d-flex flex-column">
                             <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
-                                <div><span class="small text-uppercase text-secondary">Edificio {{ edificio.numero }}</span><h2 class="h5 mb-0">{{ edificio.nombre }}</h2></div>
+                                <div><h2 class="h5 mb-0">{{ edificio.nombre }}</h2></div>
                                 {% if edificio.activo %}<span class="badge text-bg-success">Activo</span>{% else %}<span class="badge text-bg-secondary">Inactivo</span>{% endif %}
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-6"><div class="rounded bg-light p-3 h-100"><div class="h4 mb-0">{{ edificio.numero_pisos|default:"—" }}</div><small class="text-secondary">Pisos</small></div></div>
-                                <div class="col-6"><div class="rounded bg-light p-3 h-100"><div class="h4 mb-0">{{ edificio.total_unidades }}</div><small class="text-secondary">Unidades</small></div></div>
+                                <div class="col-6"><div class="rounded bg-light p-3 h-100"><div class="h4 mb-0">{{ edificio.unidades_activas }}</div><small class="text-secondary">Unidades activas</small></div></div>
                             </div>
-                            <p class="small text-secondary mb-3">{% if edificio.subterraneo %}Incluye subterráneo{% else %}Sin subterráneo{% endif %}{% if edificio.viviendas_por_piso %} · {{ edificio.viviendas_por_piso }} unidades por piso{% endif %}</p>
+                            <div class="mini-distribucion">
+                                <h3 class="mini-titulo">Plano de departamentos por piso</h3>
+                                <div class="mini-leyenda">
+                                    <span><i class="mini-muestra"></i>Unidad activa</span>
+                                    <span><i class="mini-muestra inactiva"></i>Unidad desactivada</span>
+                                </div>
+                                {% for piso in edificio.plano_pisos %}
+                                <div class="mini-piso {% if forloop.counter|divisibleby:2 %}mini-piso-alterno{% endif %}">
+                                    <span class="mini-piso-nombre">Piso {{ piso.numero }}</span>
+                                    {% if piso.unidades %}
+                                    <div class="mini-planta" aria-label="{{ piso.unidades|length }} departamentos configurados en piso {{ piso.numero }}">
+                                        {% for unidad in piso.unidades %}<i class="mini-unidad{% if not unidad.activa %} inactiva{% endif %}" title="Departamento {{ unidad.posicion }}{% if unidad.activa %} activo{% else %} desactivado{% endif %}">{{ unidad.posicion|stringformat:"02d" }}</i>{% endfor %}
+                                    </div>
+                                    {% else %}
+                                    <div class="mini-vacio"><strong>0</strong><span>Sin departamentos</span></div>
+                                    {% endif %}
+                                    <span class="mini-cantidad{% if not piso.activas %} cero{% endif %}">{{ piso.activas }} activas</span>
+                                </div>
+                                {% empty %}<p class="small text-secondary mb-2">Distribución sin configurar.</p>{% endfor %}
+                            </div>
+                            <div class="small text-secondary mb-3">
+                                <div class="mt-1">{% if edificio.subterraneo %}Cuenta con subterráneo{% else %}Sin subterráneo{% endif %}{% if edificio.total_unidades != edificio.unidades_activas %} · {{ edificio.total_unidades }} registros históricos{% endif %}</div>
+                            </div>
                             <div class="d-flex flex-wrap gap-2 mt-auto">
                                 <a class="button" href="{% url 'unidades_lista' edificio.id %}">Ver unidades</a>
                                 <a class="btn btn-outline-secondary" href="{% url 'edificio_editar' edificio.id %}">Configurar</a>
-                                <form method="post" action="{% url 'edificio_cambiar_estado' edificio.id %}" class="d-inline"{% if edificio.activo and edificio.unidades_activas %} onsubmit="return confirm('Se desactivará {{ edificio.nombre|escapejs }} junto con sus {{ edificio.unidades_activas }} unidades activas. Al reactivarlo volverán a activarse. ¿Continuar?');"{% endif %}>{% csrf_token %}<button class="btn {% if edificio.activo %}btn-outline-danger{% else %}btn-outline-success{% endif %}" type="submit">{% if edificio.activo %}Desactivar{% else %}Reactivar{% endif %}</button></form>
                             </div>
                         </div>
                     </article>

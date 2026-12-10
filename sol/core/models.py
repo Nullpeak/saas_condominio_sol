@@ -143,7 +143,7 @@ class Condominio(models.Model):
     # Referencia, no un límite: sirve para avisar cuando una unidad informa muchas más personas.
     # Cómo se numeran edificios y unidades (ver core/numeracion.py). Se elige al crear el condominio.
     formato_numeracion = models.CharField(
-        max_length=12, choices=numeracion.FORMATOS, default=numeracion.COMPACTO,
+        max_length=14, choices=numeracion.FORMATOS, default=numeracion.COMPACTO,
     )
     estimado_personas_departamento = models.PositiveSmallIntegerField(
         "Estimado de personas por departamento",
@@ -260,7 +260,7 @@ class Edificio(models.Model):
         return reactivadas
 
     @transaction.atomic
-    def sincronizar_unidades(self, configuracion_anterior=None):
+    def sincronizar_unidades(self, configuracion_anterior=None, posiciones_anteriores=None):
         """Agrega los espacios faltantes y desactiva los que quedan fuera de la configuración."""
         if not self.numero_pisos or not self.viviendas_por_piso:
             return 0, 0, 0
@@ -277,7 +277,15 @@ class Edificio(models.Model):
             self.unidades.filter(pk__in=desactivar).update(activo=False)
 
         reactivar = []
-        if configuracion_anterior and all(
+        if posiciones_anteriores is not None:
+            posiciones_anteriores = set(posiciones_anteriores)
+            reactivar = [
+                unidad.pk for unidad in existentes
+                if not unidad.activo
+                and (unidad.piso, unidad.posicion) in validas
+                and (unidad.piso, unidad.posicion) not in posiciones_anteriores
+            ]
+        elif configuracion_anterior and all(
             valor is not None for valor in configuracion_anterior
         ):
             pisos_anteriores, viviendas_anteriores = configuracion_anterior

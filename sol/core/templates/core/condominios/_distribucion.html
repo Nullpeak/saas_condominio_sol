@@ -11,7 +11,7 @@ CondominioForm._plan_edificios().
     .dist-titulo { margin: 0 0 8px; font-weight: 650; font-size: 15px; }
     .dist-ayuda { margin: -4px 0 10px; color: var(--dist-muted); font-size: 13px; }
 
-    .dist-formatos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .dist-formatos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .dist-formato { position: relative; display: block; margin: 0; padding: 12px 12px 12px 38px; border: 1.5px solid var(--dist-line); border-radius: 10px; background: var(--dist-bg); cursor: pointer; }
     .dist-formato input { position: absolute; top: 15px; left: 13px; width: 16px !important; height: 16px; }
     .dist-formato strong { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
@@ -55,7 +55,10 @@ CondominioForm._plan_edificios().
     .dist-resumen .detalle { font-size: 14px; }
     .dist-resumen .ejemplo { font-size: 13px; color: #2f5d50; }
     @media (max-width: 640px) {
-        .dist-formatos { grid-template-columns: 1fr; }
+        .dist-formatos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .dist-formato { padding: 11px 8px 11px 32px; }
+        .dist-formato input { left: 9px; }
+        .dist-formato span { font-size: 11.5px; }
         .dist-panel { padding: 12px 10px; }
         .dist-celda { min-width: 0; height: 40px; font-size: 12.5px; }
         .dist-grilla td.cuenta { display: none; }
@@ -73,12 +76,13 @@ CondominioForm._plan_edificios().
         <p class="dist-ayuda">Ejemplo con el primer edificio, piso 3, segunda vivienda. Se elige ahora y no se puede cambiar después.</p>
         <div class="dist-formatos" role="radiogroup" aria-label="Numeración de las unidades">
             {% with actual=form.formato_numeracion.value|default:"dos_digitos" %}
-            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="dos_digitos" {% if actual == "dos_digitos" %}checked{% endif %}><strong>1-302</strong><span>Edificio, piso y vivienda con dos dígitos</span></label>
-            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="compacto" {% if actual == "compacto" %}checked{% endif %}><strong>1-32</strong><span>Piso y vivienda pegados, lo más corto posible</span></label>
-            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="letra" {% if actual == "letra" %}checked{% endif %}><strong>A-302</strong><span>Edificios con letra: Edificio A, B, C…</span></label>
+            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="dos_digitos" {% if actual == "dos_digitos" %}checked{% endif %}><strong>1-302</strong><span>Edificio 1 · piso 3 · departamento 02</span></label>
+            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="letra" {% if actual == "letra" %}checked{% endif %}><strong>A-302</strong><span>Edificio A · piso 3 · departamento 02</span></label>
+            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="compacto" {% if actual == "compacto" %}checked{% endif %}><strong>1-32</strong><span>Edificio 1 · piso 3 · departamento 2, sin cero</span></label>
+            <label class="dist-formato"><input type="radio" name="{{ form.formato_numeracion.html_name }}" value="letra_corto" {% if actual == "letra_corto" %}checked{% endif %}><strong>A-32</strong><span>Edificio A · piso 3 · departamento 2, sin cero</span></label>
             {% endwith %}
         </div>
-        <p class="dist-formato-aviso" id="distAvisoFormato">La numeración 1-32 solo sirve hasta 9 viviendas por piso: con más, el piso 1 vivienda 11 y el piso 11 vivienda 1 serían iguales.</p>
+        <p class="dist-formato-aviso" id="distAvisoFormato">Los formatos cortos (1-32 y A-32) solo sirven hasta 9 viviendas por piso: con más, dos unidades podrían tener el mismo número.</p>
         {% for e in form.formato_numeracion.errors %}<p class="dist-formato-aviso visible">{{ e }}</p>{% endfor %}
     </div>
 
@@ -135,11 +139,11 @@ CondominioForm._plan_edificios().
 
     // --------------------------------------------------------- numeración (igual a core/numeracion.py)
     function letra(n) { var t = ""; while (n > 0) { var r = (n - 1) % 26; t = String.fromCharCode(65 + r) + t; n = Math.floor((n - 1) / 26); } return t; }
-    function etiquetaEd(n) { return formato() === "letra" ? letra(n) : String(n); }
+    function etiquetaEd(n) { return ["letra", "letra_corto"].indexOf(formato()) !== -1 ? letra(n) : String(n); }
     function nombreEd(n) { return "Edificio " + etiquetaEd(n); }
     function numero(ed, piso, pos, viv) {
         var ancho = String(viv || pos).length;
-        if (formato() !== "compacto") ancho = Math.max(2, ancho);
+        if (["compacto", "letra_corto"].indexOf(formato()) === -1) ancho = Math.max(2, ancho);
         return etiquetaEd(ed) + "-" + piso + String(pos).padStart(ancho, "0");
     }
 
@@ -326,11 +330,17 @@ CondominioForm._plan_edificios().
     function revisarFormato(b) {
         var max = b.v;
         if (st.ed) for (var n = 1; n <= b.e; n++) { var e = edificio(n); if (e.distinto && e.viv) max = Math.max(max, e.viv); }
-        var compacto = raiz.querySelector('input[type="radio"][value="compacto"]');
+        var compactos = ["compacto", "letra_corto"].map(function (valor) {
+            return raiz.querySelector('input[type="radio"][value="' + valor + '"]');
+        });
         var bloquear = max > 9;
-        compacto.disabled = bloquear;
+        compactos.forEach(function (opcion) { opcion.disabled = bloquear; });
         document.getElementById("distAvisoFormato").classList.toggle("visible", bloquear);
-        if (bloquear && compacto.checked) raiz.querySelector('input[type="radio"][value="dos_digitos"]').checked = true;
+        if (bloquear) {
+            var actual = raiz.querySelector('input[type="radio"]:checked');
+            if (actual && actual.value === "compacto") raiz.querySelector('input[type="radio"][value="dos_digitos"]').checked = true;
+            if (actual && actual.value === "letra_corto") raiz.querySelector('input[type="radio"][value="letra"]').checked = true;
+        }
     }
 
     function pintar() {

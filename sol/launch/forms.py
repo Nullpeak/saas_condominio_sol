@@ -132,10 +132,10 @@ class CondominioForm(forms.Form):
                 if not elegido:
                     # Formularios antiguos sin formato: se usa el de dos dígitos en vez de fallar.
                     datos["formato_numeracion"] = numeracion.DOS_DIGITOS
-                elif elegido == numeracion.COMPACTO:
+                elif elegido in numeracion.FORMATOS_CORTOS:
                     self.add_error("formato_numeracion", (
                         f"Con más de {numeracion.MAX_VIVIENDAS_COMPACTO} viviendas por piso no se puede usar "
-                        "la numeración 1-32 (el piso 1 vivienda 11 y el piso 11 vivienda 1 serían iguales). "
+                        "la numeración corta (el piso 1 vivienda 11 y el piso 11 vivienda 1 serían iguales). "
                         "Elige 1-302 o A-302."
                     ))
         return datos

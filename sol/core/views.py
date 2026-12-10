@@ -24,6 +24,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from launch.guards import setup_disponible
 from launch.ciudades import ciudades_chile
+from launch.forms import MAX_VIVIENDAS_POR_PISO
 from tickets.models import Ticket
 from notis.models import Notification
 from anuncios.models import AnuncioOficial, AnuncioResidente
@@ -36,7 +37,7 @@ from invitaciones.models import Invitacion
 from .servicios import cancelar_reservas_fuera_de_horario
 
 from .validators import *
-from .numeracion import COMPACTO, MAX_VIVIENDAS_COMPACTO, nombre_edificio
+from .numeracion import FORMATOS_CORTOS, MAX_VIVIENDAS_COMPACTO, nombre_edificio
 from .models import *
 from .forms import FormularioContacto
 
@@ -692,37 +693,14 @@ def inicio(request):
 def administracion(request):
     usuario = obtener_usuario(request)
 
-    if not puede_gestionar_usuarios(usuario):
-        return redirect("inicio")
+    if not es_super_administrador(usuario):
+        return HttpResponseForbidden("Solo el Súper administrador puede acceder a esta sección.")
 
-    if es_super_administrador(usuario):
-        administradores = Usuario.objects.filter(
-            rol=Usuario.Rol.ADMINISTRADOR,
-        ).select_related("user").prefetch_related(
-            "condominios_administrados",
-            "condominio",
-        ).order_by("apellido", "nombre")
-        return render(request, "core/superadmin_administradores.html", {
-            "usuario": usuario,
-            "administradores": administradores,
-        })
-
-    condominios = usuario.condominios_asignados().filter(activo=True)
-    usuarios = Usuario.objects.select_related("user", "condominio").filter(
-        Q(condominio__in=condominios) | Q(condominios_administrados__in=condominios)
-    ).distinct()
     administradores = Usuario.objects.filter(
         rol=Usuario.Rol.ADMINISTRADOR,
-        activo=True,
     ).prefetch_related("condominios_administrados", "condominio").order_by("apellido", "nombre")
-    if not es_super_administrador(usuario):
-        administradores = Usuario.objects.none()
-        usuarios = usuarios.exclude(rol__in=(Usuario.Rol.ADMINISTRADOR, Usuario.Rol.SUPER))
-
-    return render(request, "core/administracion.html", {
+    return render(request, "core/superadmin_administradores.html", {
         "usuario": usuario,
-        "condominios": condominios,
-        "usuarios": usuarios,
         "administradores": administradores,
     })
 
@@ -1903,11 +1881,36 @@ def edificios_lista(request, condominio_id):
         if not usuario_actual.puede_acceder_condominio(condominio.id):
             return redirect("condominios_lista")
 
-    edificios = condominio.edificios_set.annotate(
+    edificios = list(condominio.edificios_set.prefetch_related(
+        Prefetch(
+            "unidades",
+            queryset=Unidad.objects.only("edificio_id", "piso", "posicion", "activo"),
+        )
+    ).annotate(
         total_unidades=Count("unidades", distinct=True),
         unidades_activas=Count("unidades", filter=Q(unidades__activo=True), distinct=True),
-    ).order_by("numero", "pk")
-
+    ).order_by("numero", "pk"))
+    for edificio in edificios:
+        posiciones = edificio.posiciones_validas()
+        activas_por_posicion = {
+            (unidad.piso, unidad.posicion): unidad.activo
+            for unidad in edificio.unidades.all()
+        }
+        edificio.plano_pisos = []
+        for piso in range(edificio.numero_pisos or 0, 0, -1):
+            posiciones_piso = sorted(
+                posicion for piso_configurado, posicion in posiciones
+                if piso_configurado == piso
+            )
+            unidades_piso = [
+                {"posicion": posicion, "activa": activas_por_posicion.get((piso, posicion), False)}
+                for posicion in posiciones_piso
+            ]
+            edificio.plano_pisos.append({
+                "numero": piso,
+                "unidades": unidades_piso,
+                "activas": sum(unidad["activa"] for unidad in unidades_piso),
+            })
     return render(request, "core/condominios/edificios.html", {
         "usuario_actual": usuario_actual,
         "condominio": condominio,
@@ -1936,6 +1939,14 @@ def edificio_editar(request, edificio_id):
         if not usuario_actual.puede_acceder_condominio(condominio.id):
             return redirect("condominios_lista")
 
+    valores_formulario = {
+        "nombre": edificio.nombre,
+        "numero_pisos": edificio.numero_pisos or "",
+        "viviendas_por_piso": edificio.viviendas_por_piso or "",
+        "subterraneo": edificio.subterraneo,
+    }
+    posiciones_formulario = edificio.posiciones_omitidas or {}
+
     if request.method == "POST":
         nombre = request.POST.get("nombre", "").strip()
         numero_pisos = request.POST.get(
@@ -1949,6 +1960,12 @@ def edificio_editar(request, edificio_id):
         subterraneo = request.POST.get(
             "subterraneo"
         ) == "on"
+        valores_formulario = {
+            "nombre": nombre,
+            "numero_pisos": numero_pisos,
+            "viviendas_por_piso": viviendas_por_piso,
+            "subterraneo": subterraneo,
+        }
 
         errores = []
 
@@ -1965,7 +1982,7 @@ def edificio_editar(request, edificio_id):
                     "El número de pisos debe estar entre 2 y 20."
                 )
 
-        except ValueError:
+        except (TypeError, ValueError):
             pisos = None
             errores.append(
                 "El número de pisos no es válido."
@@ -1974,12 +1991,12 @@ def edificio_editar(request, edificio_id):
         try:
             viviendas = int(viviendas_por_piso)
 
-            if viviendas < 1:
+            if viviendas < 1 or viviendas > MAX_VIVIENDAS_POR_PISO:
                 errores.append(
-                    "Debe existir al menos una vivienda por piso."
+                    f"Las viviendas por piso deben estar entre 1 y {MAX_VIVIENDAS_POR_PISO}."
                 )
 
-        except ValueError:
+        except (TypeError, ValueError):
             viviendas = None
             errores.append(
                 "La cantidad de viviendas no es válida."
@@ -1988,30 +2005,57 @@ def edificio_editar(request, edificio_id):
         if (
             viviendas
             and viviendas > MAX_VIVIENDAS_COMPACTO
-            and edificio.condominio.formato_numeracion == COMPACTO
+            and edificio.condominio.formato_numeracion in FORMATOS_CORTOS
         ):
             errores.append(
-                f"Este condominio usa la numeración 1-32, que admite hasta {MAX_VIVIENDAS_COMPACTO} "
+                f"Este condominio usa una numeración corta, que admite hasta {MAX_VIVIENDAS_COMPACTO} "
                 "viviendas por piso: con más, dos unidades podrían quedar con el mismo número."
             )
+
+        try:
+            posiciones_enviadas = json.loads(request.POST.get("posiciones_omitidas", "{}") or "{}")
+            if not isinstance(posiciones_enviadas, dict):
+                raise ValueError
+            omitidas_limpias = {}
+            if pisos and viviendas:
+                for piso_texto, posiciones in posiciones_enviadas.items():
+                    piso = int(piso_texto)
+                    if not 1 <= piso <= pisos or not isinstance(posiciones, list):
+                        raise ValueError
+                    lista = sorted({int(posicion) for posicion in posiciones})
+                    if any(not 1 <= posicion <= viviendas for posicion in lista):
+                        raise ValueError
+                    if lista:
+                        omitidas_limpias[str(piso)] = lista
+                total_unidades = pisos * viviendas - sum(map(len, omitidas_limpias.values()))
+                if total_unidades < 1:
+                    errores.append("La configuración debe conservar al menos una unidad.")
+                posiciones_formulario = omitidas_limpias
+        except (TypeError, ValueError):
+            errores.append("No se pudo leer la distribución por piso. Revísala e inténtalo de nuevo.")
 
         if not errores:
 
             configuracion_anterior = (
                 edificio.numero_pisos,
                 edificio.viviendas_por_piso,
+                edificio.posiciones_omitidas or {},
             )
-            edificio.nombre = nombre
-            edificio.numero_pisos = pisos
-            edificio.viviendas_por_piso = viviendas
-            edificio.subterraneo = subterraneo
+            posiciones_anteriores = edificio.posiciones_validas()
+            with transaction.atomic():
+                edificio.nombre = nombre
+                edificio.numero_pisos = pisos
+                edificio.viviendas_por_piso = viviendas
+                edificio.posiciones_omitidas = omitidas_limpias
+                edificio.subterraneo = subterraneo
+                edificio.save()
 
-            edificio.save()
-
-            if configuracion_anterior != (pisos, viviendas):
-                creadas, desactivadas, reactivadas = edificio.sincronizar_unidades(
-                    configuracion_anterior
-                )
+                if configuracion_anterior != (pisos, viviendas, omitidas_limpias):
+                    creadas, desactivadas, reactivadas = edificio.sincronizar_unidades(
+                        configuracion_anterior[:2], posiciones_anteriores=posiciones_anteriores
+                    )
+                else:
+                    creadas = desactivadas = reactivadas = 0
                 if creadas or desactivadas or reactivadas:
                     messages.info(
                         request,
@@ -2033,6 +2077,9 @@ def edificio_editar(request, edificio_id):
                 "edificio": edificio,
                 "condominio": condominio,
                 "errores": errores,
+                "valores_formulario": valores_formulario,
+                "posiciones_formulario": posiciones_formulario,
+                "max_viviendas": MAX_VIVIENDAS_POR_PISO,
             }
         )
 
@@ -2043,6 +2090,9 @@ def edificio_editar(request, edificio_id):
             "usuario": usuario_actual,
             "edificio": edificio,
             "condominio": condominio,
+            "valores_formulario": valores_formulario,
+            "posiciones_formulario": posiciones_formulario,
+            "max_viviendas": MAX_VIVIENDAS_POR_PISO,
         }
     )
 
@@ -4984,6 +5034,8 @@ def edificio_cambiar_estado(request, edificio_id):
     else:
         n = edificio.reactivar()
         messages.success(request, f"Edificio reactivado junto con {n} unidad{'es' if n != 1 else ''}.")
+    if request.POST.get("volver_a_configuracion") == "1":
+        return redirect("edificio_editar", edificio_id=edificio.pk)
     return redirect("edificios_lista", condominio_id=edificio.condominio_id)
 
 
