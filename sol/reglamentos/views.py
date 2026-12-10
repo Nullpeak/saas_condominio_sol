@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from core.models import Condominio, Edificio
+from core.models import Condominio, Edificio, HistorialAdministrativo
 from .models import Reglamento, VersionReglamento
 from .permisos import condominios_visibles, edificios_visibles, puede_editar, puede_ver
 from .texto import MAX_CARACTERES, ErrorArchivo, estructurar, extraer_texto, indice, validar_archivo
@@ -131,6 +131,33 @@ def editar(request, condominio_id):
                         nueva.archivo = ultimo.archivo.name
                         nueva.nombre_archivo = ultimo.nombre_archivo
                     nueva.save()
+                    alcance = f"{edificio.nombre}" if edificio else "Reglamento general del condominio"
+                    HistorialAdministrativo.objects.create(
+                        actor=perfil,
+                        condominio=condominio,
+                        accion=(
+                            HistorialAdministrativo.Accion.CREAR
+                            if ultimo is None
+                            else HistorialAdministrativo.Accion.ACTUALIZAR
+                        ),
+                        modelo="Reglamento",
+                        objeto_id=str(reglamento.pk),
+                        objeto=f"{alcance} · versión {nueva.numero}"[:180],
+                        campos=[
+                            {"campo": "Alcance", "antes": "—", "despues": alcance},
+                            {
+                                "campo": "Versión",
+                                "antes": str(ultimo.numero) if ultimo else "—",
+                                "despues": str(nueva.numero),
+                            },
+                            {"campo": "Nota de publicación", "antes": "—", "despues": nota or "Sin nota"},
+                            {
+                                "campo": "Documento de respaldo",
+                                "antes": "—",
+                                "despues": nueva.nombre_archivo or "Sin archivo adjunto",
+                            },
+                        ],
+                    )
             except IntegrityError:
                 errores.append("Otra persona publicó una versión al mismo tiempo. Revisa el texto y vuelve a publicar.")
             else:

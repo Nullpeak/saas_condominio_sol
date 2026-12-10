@@ -20,6 +20,7 @@ class NumeracionTests(TestCase):
         self.assertEqual(numeracion.numero_unidad("dos_digitos", 1, 3, 2, 4), "1-302")
         self.assertEqual(numeracion.numero_unidad("compacto", 1, 3, 2, 4), "1-32")
         self.assertEqual(numeracion.numero_unidad("letra", 1, 3, 2, 4), "A-302")
+        self.assertEqual(numeracion.numero_unidad("letra_corto", 1, 3, 2, 4), "A-32")
         self.assertEqual(numeracion.numero_unidad("compacto", 2, 3, 2, 12), "2-302")  # 12 viviendas: dos dígitos
         self.assertEqual(numeracion.numero_unidad("dos_digitos", 1, 12, 5, 4), "1-1205")
 
@@ -82,6 +83,12 @@ class CrearConDistribucionTests(TestCase):
         self.assertEqual(est.count(), 15)
         self.assertTrue(all(e.unidad_id is None and e.subterraneo and e.edificio_id == e3.pk for e in est))
         self.assertEqual(est.order_by("numero").first().numero, "E-001")
+
+    def test_crea_unidades_con_formato_corto_de_letra(self):
+        self.crear({}, edificios=1, formato_numeracion="letra_corto")
+        condominio = Condominio.objects.get(nombre="Nuevo")
+        self.assertEqual(condominio.formato_numeracion, "letra_corto")
+        self.assertIn("A-11", numeros(condominio.edificios_set.get()))
 
     def test_edificio_sin_unidades_es_error(self):
         r = self.crear({"edificios": {"1": {"distinto": True, "pisos": 2, "viviendas": 1, "omitidas": {"1": [1], "2": [1]}}}})
@@ -169,10 +176,12 @@ class CompactoMasDeNueveTests(TestCase):
         self.assertIn("formato_numeracion", form.errors)
 
     def test_edificio_distinto_con_mas_de_9_tambien_bloquea(self):
-        dist = json.dumps({"edificios": {"2": {"distinto": True, "pisos": 3, "viviendas": 10}}})
-        form = CondominioForm(self.datos(formato_numeracion="compacto", distribucion=dist))
-        self.assertFalse(form.is_valid())
-        self.assertIn("formato_numeracion", form.errors)
+        for formato in numeracion.FORMATOS_CORTOS:
+            with self.subTest(formato=formato):
+                dist = json.dumps({"edificios": {"2": {"distinto": True, "pisos": 3, "viviendas": 10}}})
+                form = CondominioForm(self.datos(formato_numeracion=formato, distribucion=dist))
+                self.assertFalse(form.is_valid())
+                self.assertIn("formato_numeracion", form.errors)
 
     def test_compacto_con_9_viviendas_y_12_pisos_es_valido_y_sin_repetidos(self):
         form = CondominioForm(self.datos(viviendas_por_piso=9, formato_numeracion="compacto"))

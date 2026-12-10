@@ -1,252 +1,233 @@
 {% extends "core/base.html" %}
 
-{% block title %}
-Configurar edificio - Comunidad al Día
-{% endblock %}
+{% block title %}Configurar {{ edificio.nombre }} | Comunidad al Día{% endblock %}
+{% block page_title %}Configurar edificio{% endblock %}
 
-{% block page_title %}
-Configurar edificio
+{% block extra_css %}
+<style>
+    .edificio-config { max-width: 1040px; margin: 0 auto; }
+    .edificio-config .page-intro { margin-bottom: 18px; }
+    .edificio-config .page-intro h1 { margin-top: 10px; }
+    .edificio-config .config-card { padding: 24px; margin-bottom: 18px; }
+    .edificio-config .estado-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; }
+    .edificio-config .estado-info { min-width: 0; }
+    .edificio-config .estado-titulo { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+    .edificio-config .estado-card h2 { margin: 0; }
+    .edificio-config .estado-card p { margin: 0; color: #64748b; font-size: 14px; }
+    .edificio-config .estado-acciones { display: flex; align-items: center; justify-content: flex-end; }
+    .edificio-config .estado-acciones form { margin: 0; }
+    .edificio-config .estado-acciones .btn { padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+    .edificio-config .config-card h2 { font-size: 19px; margin: 0 0 6px; }
+    .edificio-config .config-ayuda { color: #64748b; margin: 0 0 18px; }
+    .edificio-config .dist-grilla { overflow-x: auto; padding: 8px 2px 12px; }
+    .edificio-config .dist-grilla table { border-collapse: separate; border-spacing: 6px; margin: -6px; }
+    .edificio-config .dist-grilla th { padding-right: 10px; color: #53657b; font-size: 13px; white-space: nowrap; }
+    .edificio-config .dist-celda { min-width: 68px; height: 42px; padding: 0 9px; border: 1px solid #16816f; border-radius: 8px; background: #e8f5f1; color: #105f51; font-weight: 650; cursor: pointer; }
+    .edificio-config .dist-celda[aria-pressed="false"] { border-style: dashed; border-color: #b7c3cf; background: #f7f8fa; color: #738195; text-decoration: line-through; }
+    .edificio-config .dist-celda:focus-visible { outline: 3px solid #98d4c6; outline-offset: 2px; }
+    .edificio-config .dist-leyenda { display: flex; flex-wrap: wrap; gap: 10px 18px; color: #53657b; font-size: 13px; }
+    .edificio-config .dist-punto { display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; border: 1px solid #16816f; border-radius: 4px; background: #e8f5f1; }
+    .edificio-config .dist-punto.no { border-style: dashed; border-color: #b7c3cf; background: #f7f8fa; }
+    .edificio-config .dist-resumen { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; padding: 12px 14px; border-radius: 9px; background: #f1f6f8; color: #334155; }
+    .edificio-config .dist-resumen strong { color: #0f6b5c; font-size: 20px; }
+    @media (max-width: 640px) {
+        .edificio-config .config-card { padding: 17px; }
+        .edificio-config .estado-card { grid-template-columns: 1fr; }
+        .edificio-config .estado-acciones { justify-content: flex-start; }
+        .edificio-config .dist-celda { min-width: 54px; height: 40px; padding: 0 6px; font-size: 12px; }
+    }
+</style>
 {% endblock %}
 
 {% block content %}
+<main class="edificio-config">
+    <header class="page-intro">
+        <a class="button button-secondary" href="{% url 'edificios_lista' condominio.id %}">← Volver a edificios</a>
+        <h1>{{ edificio.nombre }}</h1>
+        <p>{{ condominio.nombre }} · Edificio {{ edificio.numero }}</p>
+    </header>
 
-<!-- ============================== ENCABEZADO ============================== -->
-
-<div class="card">
-
-    <h2>
-        Configurar edificio
-    </h2>
-
-    <p style="color: #64748b;">
-        Modifica la configuración y características del edificio.
-    </p>
-
-    <p style="margin-top: 12px;">
-        <strong>Condominio:</strong>
-        {{ edificio.condominio.nombre }}
-    </p>
-
-    <p style="margin-top: 6px;">
-        <strong>Edificio:</strong>
-        {{ edificio.nombre }}
-    </p>
-
-</div>
-
-
-<!-- ============================== ERRORES ============================== -->
-
-{% if errores %}
-
-    <div class="card">
-
-        <h3 style="margin-top: 0;">
-            No se pudieron guardar los cambios
-        </h3>
-
-        <ul style="color: #b91c1c;">
-
-            {% for error in errores %}
-
-                <li>
-                    {{ error }}
-                </li>
-
-            {% endfor %}
-
-        </ul>
-
+    {% if errores %}
+    <div class="alert alert-danger" role="alert">
+        <strong>No se pudieron guardar los cambios</strong>
+        <ul class="mb-0 mt-2">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>
     </div>
+    {% endif %}
 
-{% endif %}
+    <section class="card config-card estado-card">
+        <div class="estado-info">
+            <div class="estado-titulo">
+                <h2>Estado del edificio</h2>
+                {% if edificio.activo %}<span class="badge text-bg-success">Activo</span>{% else %}<span class="badge text-bg-secondary">Inactivo</span>{% endif %}
+            </div>
+            <p>{% if edificio.activo %}El edificio y sus unidades están disponibles para la comunidad.{% else %}El edificio está fuera de servicio; puedes reactivarlo cuando corresponda.{% endif %}</p>
+        </div>
+        <div class="estado-acciones">
+            <form method="post" action="{% url 'edificio_cambiar_estado' edificio.id %}" onsubmit="return confirm('{% if edificio.activo %}Al desactivar el edificio también se desactivarán sus unidades activas. Se conservarán sus datos e historial. ¿Continuar?{% else %}¿Reactivar el edificio y las unidades vinculadas?{% endif %}');">
+                {% csrf_token %}
+                <input type="hidden" name="volver_a_configuracion" value="1">
+                <button class="btn btn-sm {% if edificio.activo %}btn-outline-danger{% else %}btn-outline-success{% endif %}" type="submit">{% if edificio.activo %}Desactivar edificio{% else %}Reactivar edificio{% endif %}</button>
+            </form>
+        </div>
+    </section>
 
-
-<!-- ============================== FORMULARIO ============================== -->
-
-<div class="card">
-
-    <h3>
-        Información del edificio
-    </h3>
-
-    <form method="post">
-
+    <form method="post" id="formEdificio">
         {% csrf_token %}
+        <section class="card config-card">
+            <h2>Datos y capacidad</h2>
+            <p class="config-ayuda">Ajusta el nombre, la cantidad de pisos y el máximo de departamentos por piso.</p>
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="nombre"><strong>Nombre del edificio</strong></label>
+                    <input class="form-control" type="text" id="nombre" name="nombre" value="{{ valores_formulario.nombre }}" maxlength="50" required>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="numero_pisos"><strong>Pisos</strong></label>
+                    <input class="form-control" type="number" id="numero_pisos" name="numero_pisos" value="{{ valores_formulario.numero_pisos }}" min="2" max="20" required>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="viviendas_por_piso"><strong>Máximo por piso</strong></label>
+                    <input class="form-control" type="number" id="viviendas_por_piso" name="viviendas_por_piso" value="{{ valores_formulario.viviendas_por_piso }}" min="1" max="{{ max_viviendas }}" required>
+                </div>
+            </div>
+            <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="subterraneo" name="subterraneo" {% if valores_formulario.subterraneo %}checked{% endif %}>
+                <label class="form-check-label" for="subterraneo">Este edificio tiene subterráneo</label>
+            </div>
+        </section>
 
-        <div class="alert alert-info mt-3">
-            Al aumentar pisos o viviendas por piso se crearán las unidades que falten.
-            Las que queden fuera de la nueva configuración se desactivarán para conservar
-            pagos, asignaciones e historial; podrás revisar su estado en el listado de unidades.
+        <section class="card config-card">
+            <h2>Departamentos de cada piso</h2>
+            <p class="config-ayuda">Selecciona los números de unidad que existen. Así puedes indicar, por ejemplo, que el primer piso tiene solo dos departamentos.</p>
+            <div class="dist-leyenda" aria-label="Leyenda de la distribución">
+                <span><i class="dist-punto"></i>Se creará o conservará</span>
+                <span><i class="dist-punto no"></i>No existe; se desactivará si ya estaba creada</span>
+            </div>
+            <input type="hidden" name="posiciones_omitidas" id="posicionesOmitidas">
+            <div class="dist-grilla" id="grillaPisos"
+                 data-formato="{{ condominio.formato_numeracion }}"
+                 data-edificio="{{ edificio.numero }}" aria-live="polite"></div>
+            <div class="dist-resumen" aria-live="polite">
+                <strong id="totalUnidades">—</strong>
+                <span>unidades configuradas en este edificio</span>
+            </div>
+            <div class="alert alert-info mt-3 mb-0">
+                Al guardar, las unidades que salgan de la distribución se desactivarán y conservarán sus pagos e historial. Las unidades que vuelvan a incluirse se reactivarán si habían quedado fuera por esta configuración.
+            </div>
+        </section>
+
+        <div class="d-flex flex-wrap gap-2 mb-4">
+            <button type="submit" class="button">Guardar configuración</button>
+            <a class="button button-secondary" href="{% url 'edificios_lista' condominio.id %}">Cancelar</a>
         </div>
-
-
-        <!-- ============================== NOMBRE ============================== -->
-
-        <div style="margin-top: 20px;">
-
-            <label for="nombre">
-                <strong>Nombre del edificio</strong>
-            </label>
-
-            <p style="color: #64748b; margin-top: 5px;">
-                Nombre utilizado para identificar el edificio dentro del condominio.
-            </p>
-
-            <input
-                type="text"
-                id="nombre"
-                name="nombre"
-                value="{{ edificio.nombre }}"
-                maxlength="50"
-                required
-                style="
-                    width: 100%;
-                    padding: 10px;
-                    margin-top: 8px;
-                    box-sizing: border-box;
-                "
-            >
-
-        </div>
-
-
-        <!-- ============================== PISOS ============================== -->
-
-        <div style="margin-top: 22px;">
-
-            <label for="numero_pisos">
-                <strong>Número de pisos</strong>
-            </label>
-
-            <p style="color: #64748b; margin-top: 5px;">
-                Cantidad de pisos que tiene el edificio.
-            </p>
-
-            <input
-                type="number"
-                id="numero_pisos"
-                name="numero_pisos"
-                value="{{ edificio.numero_pisos|default:'' }}"
-                min="2"
-                max="20"
-                required
-                style="
-                    width: 100%;
-                    padding: 10px;
-                    margin-top: 8px;
-                    box-sizing: border-box;
-                "
-            >
-
-        </div>
-
-
-        <!-- ============================== VIVIENDAS ============================== -->
-
-        <div style="margin-top: 22px;">
-
-            <label for="viviendas_por_piso">
-                <strong>Viviendas por piso</strong>
-            </label>
-
-            <p style="color: #64748b; margin-top: 5px;">
-                Cantidad de viviendas que tendrá cada piso.
-            </p>
-
-            <input
-                type="number"
-                id="viviendas_por_piso"
-                name="viviendas_por_piso"
-                value="{{ edificio.viviendas_por_piso|default:'' }}"
-                min="1"
-                required
-                style="
-                    width: 100%;
-                    padding: 10px;
-                    margin-top: 8px;
-                    box-sizing: border-box;
-                "
-            >
-
-        </div>
-
-
-        <!-- ============================== SUBTERRÁNEO ============================== -->
-
-        <div style="margin-top: 22px;">
-
-            <label
-                style="
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    cursor: pointer;
-                "
-            >
-
-                <input
-                    type="checkbox"
-                    name="subterraneo"
-                    {% if edificio.subterraneo %}checked{% endif %}
-                >
-
-                <strong>
-                    Tiene subterráneo
-                </strong>
-
-            </label>
-
-            <p style="color: #64748b; margin-top: 6px;">
-                Indica si el edificio cuenta con niveles subterráneos.
-            </p>
-
-        </div>
-
-
-        <!-- ============================== ACCIONES ============================== -->
-
-        <div
-            style="
-                margin-top: 28px;
-                display: flex;
-                gap: 10px;
-                flex-wrap: wrap;
-            "
-        >
-
-            <button
-                type="submit"
-                class="button"
-            >
-                Guardar cambios
-            </button>
-
-            <a
-                href="{% url 'edificios_lista' edificio.condominio.id %}"
-                class="button button-secondary"
-            >
-                Cancelar
-            </a>
-
-        </div>
-
     </form>
+</main>
 
-</div>
+{{ posiciones_formulario|json_script:"posicionesIniciales" }}
+<script>
+(function () {
+    const floors = document.getElementById("numero_pisos");
+    const capacity = document.getElementById("viviendas_por_piso");
+    const grid = document.getElementById("grillaPisos");
+    const hidden = document.getElementById("posicionesOmitidas");
+    const total = document.getElementById("totalUnidades");
+    const format = grid.dataset.formato;
+    const building = Number.parseInt(grid.dataset.edificio, 10);
+    const initial = JSON.parse(document.getElementById("posicionesIniciales").textContent || "{}");
+    let omitted = {};
+    Object.entries(initial).forEach(([floor, units]) => {
+        const f = Number(floor);
+        if (Number.isInteger(f) && Array.isArray(units)) omitted[f] = units.map(Number);
+    });
 
+    function syncHidden() {
+        const clean = {};
+        Object.entries(omitted).forEach(([floor, units]) => {
+            const list = [...new Set(units)].sort((a, b) => a - b);
+            if (list.length) clean[floor] = list;
+        });
+        omitted = clean;
+        hidden.value = JSON.stringify(omitted);
+    }
 
-<!-- ============================== NAVEGACIÓN ============================== -->
+    function buildingLabel(number) {
+        if (format !== "letra" && format !== "letra_corto") return String(number);
+        let label = "";
+        while (number > 0) {
+            number--;
+            label = String.fromCharCode(65 + number % 26) + label;
+            number = Math.floor(number / 26);
+        }
+        return label;
+    }
 
-<div style="margin-top: 20px;">
+    function unitLabel(floor, position, maxUnits) {
+        let width = String(maxUnits).length;
+        if (format !== "compacto" && format !== "letra_corto") width = Math.max(2, width);
+        return buildingLabel(building) + "-" + floor + String(position).padStart(width, "0");
+    }
 
-    <a
-        href="{% url 'edificios_lista' edificio.condominio.id %}"
-        class="button button-secondary"
-    >
-        Volver a edificios
-    </a>
+    function draw() {
+        const floorCount = Number.parseInt(floors.value, 10);
+        const unitCount = Number.parseInt(capacity.value, 10);
+        grid.replaceChildren();
+        if (!Number.isInteger(floorCount) || floorCount < 2 || floorCount > 20 ||
+            !Number.isInteger(unitCount) || unitCount < 1 || unitCount > {{ max_viviendas }}) {
+            total.textContent = "—";
+            grid.textContent = "Ingresa entre 2 y 20 pisos y entre 1 y {{ max_viviendas }} departamentos por piso para editar la distribución.";
+            syncHidden();
+            return;
+        }
 
-</div>
+        const omitidas = {};
+        Object.entries(omitted).forEach(([floor, units]) => {
+            const f = Number(floor);
+            const kept = units.filter(n => n >= 1 && n <= unitCount);
+            if (f >= 1 && f <= floorCount && kept.length) omitidas[f] = kept;
+        });
+        omitted = omitidas;
+        let activeTotal = 0;
 
+        for (let floor = floorCount; floor >= 1; floor--) {
+            const table = document.createElement("table");
+            table.className = "mb-2";
+            const row = table.insertRow();
+            const heading = document.createElement("th");
+            heading.scope = "row";
+            heading.textContent = "Piso " + floor;
+            row.appendChild(heading);
+
+            for (let position = 1; position <= unitCount; position++) {
+                const cell = row.insertCell();
+                const button = document.createElement("button");
+                const exists = !(omitted[floor] || []).includes(position);
+                button.type = "button";
+                button.className = "dist-celda";
+                button.textContent = unitLabel(floor, position, unitCount);
+                button.setAttribute("aria-pressed", String(exists));
+                button.setAttribute("aria-label", "Unidad " + unitLabel(floor, position, unitCount) + (exists ? ", incluida" : ", no existe"));
+                button.addEventListener("click", function () {
+                    const list = omitted[floor] || [];
+                    const index = list.indexOf(position);
+                    if (index === -1) list.push(position);
+                    else list.splice(index, 1);
+                    if (list.length) omitted[floor] = list;
+                    else delete omitted[floor];
+                    draw();
+                });
+                cell.appendChild(button);
+                if (exists) activeTotal++;
+            }
+            grid.appendChild(table);
+        }
+        total.textContent = activeTotal.toLocaleString("es-CL");
+        syncHidden();
+    }
+
+    floors.addEventListener("input", draw);
+    capacity.addEventListener("input", draw);
+    document.getElementById("formEdificio").addEventListener("submit", syncHidden);
+    draw();
+})();
+</script>
 {% endblock %}

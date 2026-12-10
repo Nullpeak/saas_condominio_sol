@@ -662,4 +662,5 @@ class Command(BaseCommand):
         if moroso:
             filas.append(("Residente con deuda", self.vecino(moroso), moroso))
         for rol, p, u in filas:
-            self.stdout.write(f"  {rol:<20} {p.user.username:<24} RUT {p.rut:<13} {('unidad ' + u.numero_unidad) if u else ''}")
+            rut = p.rut or "Sin RUT"
+            self.stdout.write(f"  {rol:<20} {p.user.username:<24} RUT {rut:<13} {('unidad ' + u.numero_unidad) if u else ''}")
