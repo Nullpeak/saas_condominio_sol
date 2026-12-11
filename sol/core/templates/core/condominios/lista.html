@@ -35,7 +35,15 @@
                             <div class="d-flex flex-wrap gap-2 mt-auto">
                                 <a class="button" href="{% url 'edificios_lista' condominio.id %}">Abrir edificios</a>
                                 <a class="btn btn-outline-secondary" href="{% url 'condominio_editar' condominio.id %}">Editar</a>
-                                <form method="post" action="{% url 'condominio_cambiar_estado' condominio.id %}" class="d-inline" onsubmit="return confirm('{% if condominio.activo %}¿Desactivar este condominio? Se conservarán sus datos e historial.{% else %}¿Reactivar este condominio?{% endif %}');">{% csrf_token %}<button class="btn {% if condominio.activo %}btn-outline-danger{% else %}btn-outline-success{% endif %}" type="submit">{% if condominio.activo %}Desactivar{% else %}Reactivar{% endif %}</button></form>
+                                <form method="post" action="{% url 'condominio_cambiar_estado' condominio.id %}"
+                                      data-confirm-title="{% if condominio.activo %}Desactivar condominio{% else %}Reactivar condominio{% endif %}"
+                                      data-confirm-subtitle="{{ condominio.nombre }}"
+                                      data-confirm="{% if condominio.activo %}El condominio dejará de estar disponible para operar. Si se retoma su administración, podrás volver a habilitarlo.{% else %}El condominio volverá a estar disponible para sus administradores y residentes.{% endif %}"
+                                      data-confirm-note="Los edificios, unidades, pagos e historial se conservarán. Esta acción no elimina registros."
+                                      data-confirm-label="{% if condominio.activo %}Desactivar condominio{% else %}Reactivar condominio{% endif %}"
+                                      data-confirm-tone="{% if condominio.activo %}danger{% else %}success{% endif %}" class="d-inline">
+                                    {% csrf_token %}<button class="btn {% if condominio.activo %}btn-outline-danger{% else %}btn-outline-success{% endif %}" type="submit">{% if condominio.activo %}Desactivar{% else %}Reactivar{% endif %}</button>
+                                </form>
                             </div>
                         </div>
                     </article>
@@ -47,4 +55,5 @@
         <p class="text-secondary mb-0">No hay condominios que coincidan con estos filtros.</p>
     {% endif %}
 </section>
+
 {% endblock %}

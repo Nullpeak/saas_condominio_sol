@@ -8,7 +8,8 @@ from django.utils import timezone
 
 from mantenimientos.models import ElementoMantenimiento, RegistroMantenimiento
 from .validators import formatear_rut, validar_rut
-from .models import AreaComun, Ciudad, Condominio, Edificio, Reservacion, Unidad, Usuario
+from .models import AreaComun, Ciudad, Condominio, Edificio, HorarioAreaComun, Reservacion, Unidad, Usuario
+from .servicios import MOTIVO_HORARIO_RESERVA, cancelar_reservas_fuera_de_horario
 
 
 class ReservacionesListaTests(TestCase):
@@ -113,6 +114,26 @@ class ReservacionesListaTests(TestCase):
             {reserva.pk for reserva in historial.context["reservaciones"]},
             {vencida.pk, cancelada.pk},
         )
+
+    def test_cambio_de_horario_cancela_reserva_futura_que_ya_no_cabe(self):
+        inicio = timezone.now() + timedelta(days=7)
+        inicio = inicio.replace(hour=10, minute=0, second=0, microsecond=0)
+        fin = inicio + timedelta(hours=1)
+        reserva = self.crear_reserva(self.residente_una, self.unidad_una, inicio, fin)
+        HorarioAreaComun.objects.create(
+            area_comun=self.area, dia_semana=inicio.weekday(),
+            hora_inicio="09:00", hora_fin="12:00",
+        )
+
+        horario = self.area.horarios.first()
+        horario.hora_fin = "09:30"
+        horario.save(update_fields=["hora_fin"])
+        canceladas = cancelar_reservas_fuera_de_horario(self.area, actor=self.residente_dos)
+
+        reserva.refresh_from_db()
+        self.assertEqual(canceladas, 1)
+        self.assertEqual(reserva.estado, Reservacion.Estado.CANCELADO)
+        self.assertEqual(reserva.motivo_cancelacion, MOTIVO_HORARIO_RESERVA)
 
 
 class ReportesTests(TestCase):

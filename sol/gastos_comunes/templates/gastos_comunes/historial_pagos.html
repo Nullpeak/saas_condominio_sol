@@ -1,0 +1,133 @@
+{% extends "core/base.html" %}
+{% load moneda humanize %}
+{% block title %}Historial de pagos | Gastos comunes{% endblock %}
+{% block page_title %}Historial de pagos{% endblock %}
+{% block content %}
+<header class="page-intro">
+    <span class="text-primary fw-semibold small">CONSULTA DE PAGOS</span>
+    <h1>Historial de pagos</h1>
+    <p>{% if es_gestion %}Busca pagos registrados e intentos en línea de los condominios que administras.{% else %}Consulta los pagos de tus unidades y filtra por período o estado.{% endif %}</p>
+</header>
+
+<div class="quick-links mt-0 mb-3">
+    <a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">{% if es_gestion %}← Volver a gastos comunes{% else %}← Volver a mis gastos comunes{% endif %}</a>
+</div>
+
+<section class="card payment-history-filters">
+    <form method="get" role="search" aria-label="Filtrar historial de pagos">
+        <div class="row g-3 align-items-end">
+            {% if es_gestion %}<div class="col-12 col-lg-4">
+                <label class="form-label" for="historial-q">Residente o RUT</label>
+                <input class="form-control" id="historial-q" name="q" value="{{ filtro_q }}" placeholder="Ej.: Ana Pérez o 12.345.678-9" data-persona-sugerencias data-persona-ambito="residentes" data-persona-condominio="#historial-condominio">
+            </div>
+            <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label" for="historial-condominio">Condominio</label>
+                <select class="form-select" id="historial-condominio" name="condominio">
+                    <option value="">Todos mis condominios</option>
+                    {% for condominio in condominios_filtro %}<option value="{{ condominio.id }}" {% if filtro_condominio == condominio.id|stringformat:"s" %}selected{% endif %}>{{ condominio.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label" for="historial-edificio">Edificio</label>
+                <select class="form-select" id="historial-edificio" name="edificio">
+                    <option value="">Todos</option>
+                    {% for edificio in edificios_filtro %}<option value="{{ edificio.id }}" data-condominio="{{ edificio.condominio_id }}" {% if filtro_edificio == edificio.id|stringformat:"s" %}selected{% endif %}>{{ edificio.condominio.nombre }} · {{ edificio.nombre }}</option>{% endfor %}
+                </select>
+            </div>{% else %}<div class="col-12 col-md-6 col-lg-4">
+                <label class="form-label" for="historial-unidad">Unidad</label>
+                <select class="form-select" id="historial-unidad" name="unidad">
+                    <option value="">Todas mis unidades</option>
+                    {% for unidad in unidades_filtro %}<option value="{{ unidad.id }}" {% if filtro_unidad == unidad.id|stringformat:"s" %}selected{% endif %}>{{ unidad.edificio.condominio.nombre }} · {{ unidad.edificio.nombre }} · {{ unidad.numero_unidad }}</option>{% endfor %}
+                </select>
+            </div>{% endif %}
+            <div class="col-6 col-md-4 col-lg-2">
+                <label class="form-label" for="historial-anio">Año</label>
+                <select class="form-select" id="historial-anio" name="anio">
+                    <option value="">Todos</option>
+                    {% for anio in anios %}<option value="{{ anio }}" {% if filtro_anio == anio|stringformat:"s" %}selected{% endif %}>{{ anio }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label class="form-label" for="historial-mes">Mes</label>
+                <select class="form-select" id="historial-mes" name="mes">
+                    <option value="">Todos</option>
+                    {% for numero,nombre in meses %}<option value="{{ numero }}" {% if filtro_mes == numero|stringformat:"s" %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-4 col-lg-3">
+                <label class="form-label" for="historial-estado">Estado del pago</label>
+                <select class="form-select" id="historial-estado" name="estado">
+                    <option value="">Todos</option>
+                    {% for valor, etiqueta in estados_pago %}<option value="{{ valor }}" {% if filtro_estado == valor %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-lg-7 d-flex flex-wrap gap-2">
+                <button class="button" type="submit">Filtrar pagos</button>
+                {% if filtro_q or filtro_condominio or filtro_edificio or filtro_unidad or filtro_anio or filtro_mes or filtro_estado %}<a class="button button-secondary" href="{% url 'gastos_comunes:historial_pagos' %}">Limpiar filtros</a>{% endif %}
+            </div>
+        </div>
+        <p class="form-text mb-0 mt-2">{% if es_gestion %}Los resultados incluyen pagos recibidos fuera de la plataforma e intentos en línea, limitados a tus condominios autorizados.{% else %}Los resultados se limitan a pagos realizados por tu cuenta y a los pagos registrados para tus unidades.{% endif %}</p>
+    </form>
+</section>
+
+{% if error_filtros %}<div class="alert alert-warning" role="status">{{ error_filtros }}</div>{% endif %}
+
+<section class="card payment-history-results">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div><h2 class="h5 mb-1">Pagos y transacciones</h2><p class="text-muted small mb-0">Cada fila corresponde a un pago recibido o a un intento en línea.</p></div>
+        <span class="badge rounded-pill text-bg-light border">{{ page_obj.paginator.count|intcomma }} resultado{{ page_obj.paginator.count|pluralize:"s" }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table align-middle payment-history-table mb-0">
+            <thead><tr><th>Fecha</th><th>Residente</th><th>Condominio</th><th>Unidad</th><th>Período</th><th class="text-end">Monto</th><th>Estado</th><th>Referencia</th><th>Comprobante</th></tr></thead>
+            <tbody>
+            {% for pago in pagos %}
+                <tr>
+                    <td class="text-nowrap">{{ pago.fecha_historial|date:"d/m/Y" }}</td>
+                    <td><span class="fw-semibold">{{ pago.residente_nombre|default:"Sin residente asignado" }}</span></td>
+                    <td>{{ pago.condominio_nombre }}</td>
+                    <td><span class="unit-number-chip">{{ pago.unidad_numero }}</span></td>
+                    <td><span class="period-chip">{{ pago.periodo_mes|stringformat:"02d" }}/{{ pago.periodo_anio }}</span></td>
+                    <td class="text-end fw-semibold">{{ pago.monto|clp }}</td>
+                    <td>{% if pago.estado_historial == "aprobado" or pago.estado_historial == "recibido" %}<span class="badge text-bg-success">{% if pago.estado_historial == "recibido" %}Recibido{% else %}Aprobado{% endif %}</span>{% elif pago.estado_historial == "pendiente" or pago.estado_historial == "creado" %}<span class="badge text-bg-warning">{{ pago.estado_historial|capfirst }}</span>{% elif pago.estado_historial == "cancelado" %}<span class="badge text-bg-secondary">Cancelado</span>{% else %}<span class="badge text-bg-danger">{% if pago.estado_historial == "error" %}Error{% else %}Rechazado{% endif %}</span>{% endif %}</td>
+                    <td class="text-nowrap">{{ pago.referencia_historial|default:"—" }}</td>
+                    <td>{% if pago.tipo == "online" %}<a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:pago_resultado' pago.referencia_pago %}?volver_historial={{ querystring_retorno|urlencode }}">Ver comprobante</a>{% else %}<a class="button button-secondary btn-sm" href="{% url 'gastos_comunes:cartola_unidad' pago.unidad_id_historial %}?volver_periodo={{ pago.periodo_id_historial }}">Abrir cartola</a>{% endif %}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="9" class="text-center text-muted py-5">No encontramos pagos con estos filtros.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% include "core/_paginacion.html" %}
+
+<style>
+    .payment-history-filters, .payment-history-results { padding: 1.2rem; }
+    .payment-history-filters .form-label { margin-bottom: .35rem; font-size: .875rem; font-weight: 600; color: #40556a; }
+    .payment-history-table thead th { color: #53677b; font-size: .82rem; white-space: nowrap; }
+    .payment-history-table tbody tr:hover { background: #f4f9f7; }
+    .unit-number-chip, .period-chip { display: inline-flex; align-items: center; min-height: 30px; padding: .3rem .6rem; border: 1px solid #dce5ed; border-radius: 8px; background: #f7f9fb; color: #263e53; font-weight: 650; white-space: nowrap; }
+    .period-chip { background: #edf5f3; border-color: #d5e9e3; color: #176a58; }
+    @media (max-width: 600px) { .payment-history-filters, .payment-history-results { padding: .9rem; } }
+</style>
+<script>
+    (() => {
+        const condominio = document.getElementById("historial-condominio");
+        const edificio = document.getElementById("historial-edificio");
+        const sincronizar = () => {
+            for (const opcion of edificio.options) {
+                if (!opcion.value) continue;
+                const ocultar = Boolean(condominio.value) && opcion.dataset.condominio !== condominio.value;
+                opcion.hidden = ocultar;
+                opcion.disabled = ocultar;
+                if (ocultar && opcion.selected) edificio.value = "";
+            }
+        };
+        if (condominio && edificio) {
+            condominio.addEventListener("change", sincronizar);
+            sincronizar();
+        }
+    })();
+</script>
+{% endblock %}

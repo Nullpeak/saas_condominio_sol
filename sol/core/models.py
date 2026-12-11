@@ -261,7 +261,7 @@ class Edificio(models.Model):
 
     @transaction.atomic
     def sincronizar_unidades(self, configuracion_anterior=None, posiciones_anteriores=None):
-        """Agrega los espacios faltantes y desactiva los que quedan fuera de la configuración."""
+        """Alinea el estado de las unidades con la distribución del edificio."""
         if not self.numero_pisos or not self.viviendas_por_piso:
             return 0, 0, 0
 
@@ -278,13 +278,12 @@ class Edificio(models.Model):
 
         reactivar = []
         if posiciones_anteriores is not None:
-            posiciones_anteriores = set(posiciones_anteriores)
-            reactivar = [
-                unidad.pk for unidad in existentes
-                if not unidad.activo
-                and (unidad.piso, unidad.posicion) in validas
-                and (unidad.piso, unidad.posicion) not in posiciones_anteriores
-            ]
+            if self.activo:
+                reactivar = [
+                    unidad.pk for unidad in existentes
+                    if not unidad.activo
+                    and (unidad.piso, unidad.posicion) in validas
+                ]
         elif configuracion_anterior and all(
             valor is not None for valor in configuracion_anterior
         ):
@@ -299,8 +298,11 @@ class Edificio(models.Model):
                     or unidad.posicion > viviendas_anteriores
                 )
             ]
-            if reactivar:
-                self.unidades.filter(pk__in=reactivar).update(activo=True)
+        if reactivar:
+            self.unidades.filter(pk__in=reactivar).update(
+                activo=True,
+                desactivada_por_edificio=False,
+            )
 
         nuevas = [
             Unidad(

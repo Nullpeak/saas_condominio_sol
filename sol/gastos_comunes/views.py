@@ -3,6 +3,7 @@ from datetime import timedelta
 import hashlib
 import json
 import logging
+from uuid import UUID
 
 from django.conf import settings
 from django.contrib import messages
@@ -11,8 +12,9 @@ from django.core.exceptions import ValidationError
 from core.audit import omitir_auditoria_unidades, registrar_resumen_alicuotas
 from core.paginacion import paginar
 from django.db import IntegrityError, OperationalError, transaction
-from django.db.models import Q
-from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseServerError, JsonResponse
+from django.db.models import Case, CharField, F, Q, Value, When
+from django.db.models.functions import Cast, Coalesce, Concat, TruncDate
+from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseServerError, JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -150,6 +152,22 @@ def lista(request):
             "modo_prueba": conexion.modo_prueba if conexion else True,
         })
     movimientos.sort(key=lambda e: (e["fecha"], e["orden"]), reverse=True)
+    filtro_anio = request.GET.get("anio", "").strip()
+    filtro_mes = request.GET.get("mes", "").strip()
+    filtro_estado = request.GET.get("estado", "").strip()
+    if filtro_anio.isdigit() and 2000 <= int(filtro_anio) <= 2100:
+        movimientos = [m for m in movimientos if m["periodo"].anio == int(filtro_anio)]
+    else:
+        filtro_anio = ""
+    if filtro_mes.isdigit() and 1 <= int(filtro_mes) <= 12:
+        movimientos = [m for m in movimientos if m["periodo"].mes == int(filtro_mes)]
+    else:
+        filtro_mes = ""
+    estados_movimiento = {"pendiente", "abono", "pagado", "vencido"}
+    if filtro_estado in estados_movimiento:
+        movimientos = [m for m in movimientos if m["estado"] == filtro_estado]
+    else:
+        filtro_estado = ""
     paginacion = paginar(request, movimientos, por_pagina=20)
     return render(request, "gastos_comunes/lista.html", {
         "usuario": usuario,
@@ -157,6 +175,10 @@ def lista(request):
         "unidades_resumen": resumen_unidades,
         "saldo_total": sum((u["saldo"] for u in resumen_unidades), Decimal("0")),
         "filtro_unidad": unidad_param,
+        "filtro_anio": filtro_anio,
+        "filtro_mes": filtro_mes,
+        "filtro_estado": filtro_estado,
+        "meses": MESES_NOMBRE,
         "opciones_unidad": Unidad.objects.filter(
             Q(dueno=usuario) | Q(arrendatario=usuario)
         ).select_related("edificio", "edificio__condominio").distinct().order_by(
@@ -164,6 +186,228 @@ def lista(request):
         ),
         "movimientos": paginacion["page_obj"],
         **paginacion,
+    })
+
+
+@login_required
+def historial_pagos(request):
+    """Historial filtrable de pagos para gestión y de las unidades propias del residente."""
+    usuario = perfil(request)
+    es_gestion = usuario.rol in ROLES_GESTION
+    if not es_gestion and usuario.rol != Usuario.Rol.RESIDENTE:
+        return HttpResponseForbidden("No tienes permiso para consultar el historial de pagos.")
+
+    unidades_residente = Unidad.objects.filter(Q(dueno=usuario) | Q(arrendatario=usuario)).distinct()
+    condominios = (
+        condominios_permitidos(usuario) if es_gestion
+        else Condominio.objects.filter(edificios_set__unidades__in=unidades_residente).distinct()
+    ).order_by("nombre")
+    periodos = Periodo.objects.filter(
+        condominio__in=condominios,
+        estado=Periodo.Estado.PUBLICADO,
+    ).select_related("condominio")
+    filtro_condominio = request.GET.get("condominio", "").strip()
+    filtro_edificio = request.GET.get("edificio", "").strip()
+    filtro_q = request.GET.get("q", "").strip()
+    filtro_anio = request.GET.get("anio", "").strip()
+    filtro_mes = request.GET.get("mes", "").strip()
+    filtro_estado = request.GET.get("estado", "").strip()
+    filtro_unidad = request.GET.get("unidad", "").strip()
+
+    error_filtros = ""
+    if filtro_condominio:
+        if filtro_condominio.isdigit() and condominios.filter(pk=filtro_condominio).exists():
+            periodos = periodos.filter(condominio_id=filtro_condominio)
+        else:
+            error_filtros = "El condominio seleccionado no está entre tus comunidades autorizadas."
+            periodos = periodos.none()
+            filtro_condominio = ""
+    edificios = Edificio.objects.filter(condominio__in=condominios).select_related("condominio").order_by("condominio__nombre", "numero")
+    if filtro_condominio:
+        edificios = edificios.filter(condominio_id=filtro_condominio)
+    if filtro_edificio:
+        edificio = edificios.filter(pk=filtro_edificio).first() if filtro_edificio.isdigit() else None
+        if edificio is None:
+            error_filtros = "El edificio seleccionado no pertenece a tus condominios disponibles."
+            periodos = periodos.none()
+        else:
+            periodos = periodos.filter(condominio_id=edificio.condominio_id)
+
+    pagos_online = PagoOnline.objects.filter(
+        liquidacion__periodo__in=periodos,
+    ).order_by().select_related("liquidacion__periodo", "liquidacion__periodo__condominio", "liquidacion__unidad__edificio", "liquidacion__unidad__dueno", "liquidacion__unidad__arrendatario", "usuario")
+    pagos_registrados = PagoRegistrado.objects.filter(
+        liquidacion__periodo__in=periodos,
+        pago_online__isnull=True,
+    ).order_by().select_related("liquidacion__periodo", "liquidacion__periodo__condominio", "liquidacion__unidad__edificio", "liquidacion__unidad__dueno", "liquidacion__unidad__arrendatario")
+
+    if not es_gestion:
+        pagos_online = pagos_online.filter(usuario=usuario, liquidacion__unidad__in=unidades_residente)
+        pagos_registrados = pagos_registrados.filter(liquidacion__unidad__in=unidades_residente)
+        if filtro_unidad:
+            if filtro_unidad.isdigit() and unidades_residente.filter(pk=filtro_unidad).exists():
+                pagos_online = pagos_online.filter(liquidacion__unidad_id=filtro_unidad)
+                pagos_registrados = pagos_registrados.filter(liquidacion__unidad_id=filtro_unidad)
+            else:
+                error_filtros = "La unidad seleccionada no está vinculada a tu cuenta."
+                pagos_online = pagos_online.none()
+                pagos_registrados = pagos_registrados.none()
+        filtro_q = ""
+        filtro_condominio = ""
+        filtro_edificio = ""
+
+    if filtro_edificio and not error_filtros:
+        pagos_online = pagos_online.filter(liquidacion__unidad__edificio_id=filtro_edificio)
+        pagos_registrados = pagos_registrados.filter(liquidacion__unidad__edificio_id=filtro_edificio)
+    if filtro_anio.isdigit() and 2000 <= int(filtro_anio) <= 2100:
+        pagos_online = pagos_online.filter(liquidacion__periodo__anio=int(filtro_anio))
+        pagos_registrados = pagos_registrados.filter(liquidacion__periodo__anio=int(filtro_anio))
+    else:
+        filtro_anio = ""
+    if filtro_mes.isdigit() and 1 <= int(filtro_mes) <= 12:
+        pagos_online = pagos_online.filter(liquidacion__periodo__mes=int(filtro_mes))
+        pagos_registrados = pagos_registrados.filter(liquidacion__periodo__mes=int(filtro_mes))
+    else:
+        filtro_mes = ""
+
+    estados_pago = {"aprobado", "rechazado", "cancelado", "pendiente"}
+    if filtro_estado in estados_pago:
+        if filtro_estado == "pendiente":
+            pagos_online = pagos_online.filter(estado__in=["pendiente", "creado"])
+            pagos_registrados = pagos_registrados.none()
+        elif filtro_estado == "rechazado":
+            pagos_online = pagos_online.filter(estado__in=["rechazado", "error"])
+            pagos_registrados = pagos_registrados.none()
+        else:
+            pagos_online = pagos_online.filter(estado=filtro_estado)
+            pagos_registrados = pagos_registrados.none()
+    else:
+        filtro_estado = ""
+
+    if es_gestion and filtro_q:
+        if len(filtro_q) < 2:
+            error_filtros = "Escribe al menos 2 caracteres para buscar por residente o RUT."
+            pagos_online = pagos_online.none()
+            pagos_registrados = pagos_registrados.none()
+        else:
+            rut_compacto = "".join(caracter for caracter in filtro_q if caracter.isalnum()).upper()
+            formas_rut = {rut_compacto} if rut_compacto else set()
+            if len(rut_compacto) > 1:
+                formas_rut.add(f"{rut_compacto[:-1]}-{rut_compacto[-1]}")
+            terminos = filtro_q.split()
+            for termino in terminos:
+                online_residente = (
+                    Q(usuario__nombre__icontains=termino) | Q(usuario__nombre2__icontains=termino)
+                    | Q(usuario__apellido__icontains=termino) | Q(usuario__apellido2__icontains=termino)
+                    | Q(usuario__rut__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__nombre__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__nombre2__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__apellido__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__apellido2__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__rut__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__nombre__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__nombre2__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__apellido__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__apellido2__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__rut__icontains=termino)
+                )
+                unidad_residente = (
+                    Q(liquidacion__unidad__dueno__nombre__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__nombre2__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__apellido__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__apellido2__icontains=termino)
+                    | Q(liquidacion__unidad__dueno__rut__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__nombre__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__nombre2__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__apellido__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__apellido2__icontains=termino)
+                    | Q(liquidacion__unidad__arrendatario__rut__icontains=termino)
+                )
+                if len(terminos) == 1 and formas_rut:
+                    online_residente |= (
+                        Q(usuario__rut__in=formas_rut)
+                        | Q(liquidacion__unidad__dueno__rut__in=formas_rut)
+                        | Q(liquidacion__unidad__arrendatario__rut__in=formas_rut)
+                    )
+                    unidad_residente |= (
+                        Q(liquidacion__unidad__dueno__rut__in=formas_rut)
+                        | Q(liquidacion__unidad__arrendatario__rut__in=formas_rut)
+                    )
+                pagos_online = pagos_online.filter(online_residente)
+                pagos_registrados = pagos_registrados.filter(unidad_residente)
+
+    online_rows = pagos_online.annotate(
+        tipo=Value("online", output_field=CharField()),
+        fecha_historial=Coalesce(TruncDate("pagado"), TruncDate("creado")),
+        estado_historial=F("estado"),
+        medio_historial=F("proveedor"),
+        referencia_historial=Coalesce("codigo_autorizacion", "orden_proveedor", output_field=CharField()),
+        referencia_pago=Cast("referencia_externa", output_field=CharField()),
+        condominio_nombre=F("liquidacion__periodo__condominio__nombre"),
+        unidad_id_historial=F("liquidacion__unidad_id"),
+        unidad_numero=F("liquidacion__unidad__numero_unidad"),
+        edificio_nombre=F("liquidacion__unidad__edificio__nombre"),
+        periodo_id_historial=F("liquidacion__periodo_id"),
+        periodo_mes=F("liquidacion__periodo__mes"),
+        periodo_anio=F("liquidacion__periodo__anio"),
+        residente_nombre=Concat(F("usuario__nombre"), Value(" "), F("usuario__apellido"), output_field=CharField()),
+        residente_rut=Coalesce("usuario__rut", Value(""), output_field=CharField()),
+    ).values(
+        "id", "tipo", "fecha_historial", "estado_historial", "medio_historial", "monto",
+        "referencia_historial", "referencia_pago", "condominio_nombre", "unidad_id_historial",
+        "unidad_numero", "edificio_nombre", "periodo_id_historial", "periodo_mes", "periodo_anio",
+        "residente_nombre", "residente_rut",
+    )
+    registrado_rows = pagos_registrados.annotate(
+        tipo=Value("manual", output_field=CharField()),
+        fecha_historial=F("fecha"),
+        estado_historial=Value("recibido", output_field=CharField()),
+        medio_historial=Coalesce("metodo", Value(""), output_field=CharField()),
+        referencia_historial=Coalesce("referencia", Value(""), output_field=CharField()),
+        referencia_pago=Value("", output_field=CharField()),
+        condominio_nombre=F("liquidacion__periodo__condominio__nombre"),
+        unidad_id_historial=F("liquidacion__unidad_id"),
+        unidad_numero=F("liquidacion__unidad__numero_unidad"),
+        edificio_nombre=F("liquidacion__unidad__edificio__nombre"),
+        periodo_id_historial=F("liquidacion__periodo_id"),
+        periodo_mes=F("liquidacion__periodo__mes"),
+        periodo_anio=F("liquidacion__periodo__anio"),
+        residente_nombre=Case(
+            When(liquidacion__unidad__dueno__isnull=False, then=Concat(F("liquidacion__unidad__dueno__nombre"), Value(" "), F("liquidacion__unidad__dueno__apellido"), output_field=CharField())),
+            When(liquidacion__unidad__arrendatario__isnull=False, then=Concat(F("liquidacion__unidad__arrendatario__nombre"), Value(" "), F("liquidacion__unidad__arrendatario__apellido"), output_field=CharField())),
+            default=Value("Sin residente asignado"), output_field=CharField(),
+        ),
+        residente_rut=Coalesce("liquidacion__unidad__dueno__rut", "liquidacion__unidad__arrendatario__rut", Value(""), output_field=CharField()),
+    ).values(
+        "id", "tipo", "fecha_historial", "estado_historial", "medio_historial", "monto",
+        "referencia_historial", "referencia_pago", "condominio_nombre", "unidad_id_historial",
+        "unidad_numero", "edificio_nombre", "periodo_id_historial", "periodo_mes", "periodo_anio",
+        "residente_nombre", "residente_rut",
+    )
+    historial = online_rows.union(registrado_rows, all=True).order_by("-fecha_historial", "-id", "tipo")
+    paginacion = paginar(request, historial, por_pagina=25)
+    for pago in paginacion["page_obj"].object_list:
+        if pago["tipo"] == "online" and pago["referencia_pago"]:
+            pago["referencia_pago"] = str(UUID(pago["referencia_pago"]))
+    anios = Periodo.objects.filter(condominio__in=condominios, estado=Periodo.Estado.PUBLICADO).order_by().values_list("anio", flat=True).distinct().order_by("-anio")
+    return render(request, "gastos_comunes/historial_pagos.html", {
+        "pagos": paginacion["page_obj"], "page_obj": paginacion["page_obj"],
+        "page_range": paginacion["page_range"], "querystring": paginacion["querystring"],
+        "condominios_filtro": condominios, "edificios_filtro": edificios,
+        "es_gestion": es_gestion,
+        "unidades_filtro": unidades_residente.select_related("edificio__condominio").order_by("edificio__condominio__nombre", "edificio__numero", "numero_unidad"),
+        "filtro_unidad": filtro_unidad,
+        "filtro_condominio": filtro_condominio, "filtro_edificio": filtro_edificio,
+        "filtro_q": filtro_q, "filtro_anio": filtro_anio, "filtro_mes": filtro_mes,
+        "filtro_estado": filtro_estado, "meses": MESES_NOMBRE, "anios": anios,
+        "estados_pago": [
+            ("aprobado", "Aprobado"),
+            ("rechazado", "Rechazado"),
+            ("cancelado", "Cancelado"),
+            ("pendiente", "Pendiente"),
+        ],
+        "error_filtros": error_filtros,
+        "querystring_retorno": request.GET.urlencode(),
     })
 
 
@@ -557,7 +801,12 @@ def detalle(request, periodo_id):
         messages.error(request, "No tienes acceso a este condominio.")
         return redirect("gastos_comunes:lista")
 
+    gasto_en_edicion = None
     item_form = ItemGastoForm(periodo=periodo)
+    gasto_id_edicion = request.GET.get("editar_gasto") if request.method == "GET" else None
+    if gasto_id_edicion and periodo.estado == Periodo.Estado.BORRADOR:
+        gasto_en_edicion = get_object_or_404(periodo.gastos, pk=gasto_id_edicion)
+        item_form = ItemGastoForm(instance=gasto_en_edicion, periodo=periodo)
     pago_form = PagoForm()
     pago_unidad_seleccionada = None
     saldo_unidad_pago = Decimal("0")
@@ -585,6 +834,44 @@ def detalle(request, periodo_id):
                     return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
                 except ValidationError as exc:
                     item_form.add_error(None, error_formulario(exc))
+        elif accion == "guardar_gasto" and periodo.estado == Periodo.Estado.BORRADOR:
+            gasto_en_edicion = get_object_or_404(periodo.gastos, pk=request.POST.get("gasto_id"))
+            item_form = ItemGastoForm(request.POST, request.FILES, instance=gasto_en_edicion, periodo=periodo)
+            if item_form.is_valid():
+                tenia_calculo_previo = periodo.liquidaciones.exists()
+                try:
+                    item = item_form.save(commit=False)
+                    item.full_clean()
+                    item.save()
+                    if tenia_calculo_previo:
+                        try:
+                            cantidad = calcular_periodo(periodo)
+                            messages.success(request, f"Gasto actualizado y cálculo recalculado para {cantidad} unidades.")
+                        except ValidationError as exc:
+                            messages.warning(request, f"Gasto actualizado, pero falta recalcular: {error_formulario(exc)}")
+                    else:
+                        messages.success(request, "Gasto actualizado en el borrador.")
+                    return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
+                except ValidationError as exc:
+                    item_form.add_error(None, error_formulario(exc))
+        elif accion == "eliminar_gasto" and periodo.estado == Periodo.Estado.BORRADOR:
+            gasto = get_object_or_404(periodo.gastos, pk=request.POST.get("gasto_id"))
+            tenia_calculo_previo = periodo.liquidaciones.exists()
+            gasto.delete()
+            if tenia_calculo_previo:
+                if periodo.gastos.exists() or periodo.lecturas.exists():
+                    try:
+                        calcular_periodo(periodo)
+                    except ValidationError as exc:
+                        messages.warning(request, f"Gasto eliminado, pero falta recalcular: {error_formulario(exc)}")
+                    else:
+                        messages.success(request, "Gasto eliminado y cálculo actualizado.")
+                else:
+                    periodo.liquidaciones.all().delete()
+                    messages.success(request, "Gasto eliminado; el cálculo anterior también se quitó del borrador.")
+            else:
+                messages.success(request, "Gasto eliminado del borrador.")
+            return redirect("gastos_comunes:detalle", periodo_id=periodo.pk)
         elif accion == "calcular" and periodo.estado == Periodo.Estado.BORRADOR:
             try:
                 cantidad = calcular_periodo(periodo)
@@ -800,6 +1087,7 @@ def detalle(request, periodo_id):
         "unidades_con_saldo": unidades_con_saldo,
         "unidades_vencidas": unidades_vencidas,
         "item_form": item_form, "pago_form": pago_form,
+        "gasto_en_edicion": gasto_en_edicion,
         "es_gestion": True, "unidades_sin_alicuota": Unidad.objects.filter(edificio__condominio=periodo.condominio, edificio__activo=True, activo=True, alicuota__isnull=True).count(),
         "unidades_activas_count": len(unidades_activas),
         "cargos_excluidos_unidades_inactivas": (
@@ -1100,10 +1388,17 @@ def iniciar_pago_online(request, liquidacion_id):
 def resultado_pago_online(request, pago_id):
     usuario = perfil(request)
     pago = get_object_or_404(
-        PagoOnline.objects.select_related("liquidacion__periodo", "liquidacion__unidad"),
+        PagoOnline.objects.select_related(
+            "liquidacion__periodo__condominio",
+            "liquidacion__unidad__edificio__condominio",
+        ),
         referencia_externa=pago_id,
     )
-    if pago.usuario_id != usuario.pk:
+    puede_gestionar_condominio = (
+        usuario.rol in ROLES_GESTION
+        and usuario.puede_acceder_condominio(pago.liquidacion.periodo.condominio_id)
+    )
+    if pago.usuario_id != usuario.pk and not puede_gestionar_condominio:
         return HttpResponseForbidden("No tienes permiso para ver este pago.")
     if pago.proveedor == PagoOnline.Proveedor.WEBPAY and pago.token_webpay and pago.estado == PagoOnline.Estado.PENDIENTE:
         conexion = WebpayConexion.objects.filter(condominio=pago.liquidacion.periodo.condominio).first()
@@ -1167,7 +1462,21 @@ def resultado_pago_online(request, pago_id):
                     pago.refresh_from_db()
                 except OperationalError:
                     pass
-    return render(request, "gastos_comunes/pago_resultado.html", {"pago": pago})
+    es_gestion = usuario.rol in ROLES_GESTION
+    filtros_historial = QueryDict(request.GET.get("volver_historial", ""))
+    filtros_permitidos = {"q", "condominio", "edificio", "anio", "mes", "estado", "unidad", "page"}
+    retorno = QueryDict("", mutable=True)
+    for clave in filtros_permitidos:
+        for valor in filtros_historial.getlist(clave):
+            retorno.appendlist(clave, valor[:200])
+    url_historial = reverse("gastos_comunes:historial_pagos")
+    if retorno:
+        url_historial += "?" + retorno.urlencode()
+    return render(request, "gastos_comunes/pago_resultado.html", {
+        "pago": pago,
+        "es_gestion": es_gestion,
+        "url_historial": url_historial,
+    })
 
 
 @csrf_exempt

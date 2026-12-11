@@ -16,7 +16,8 @@ from .enlaces import base_publica
 from django.contrib.auth.views import (PasswordResetView,PasswordResetDoneView,PasswordResetConfirmView,PasswordResetCompleteView,)
 from django.urls import reverse_lazy
 from django.db import transaction
-from django.db.models import Count, OuterRef, Prefetch, Q, Subquery, Sum
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery, Sum, Value
+from django.db.models.functions import Replace
 from django.core.exceptions import ValidationError
 from django.http import HttpResponseForbidden, JsonResponse
 from django.views.decorators.http import require_GET
@@ -807,13 +808,17 @@ def historial_administrativo(request):
         hasta = ""
     busqueda = request.GET.get("q", "").strip()
     if busqueda:
-        historial = historial.filter(
-            Q(modelo__icontains=busqueda)
-            | Q(objeto__icontains=busqueda)
-            | Q(objeto_id__icontains=busqueda)
-            | Q(actor__nombre__icontains=busqueda)
-            | Q(actor__apellido__icontains=busqueda)
-        )
+        for termino in busqueda.split():
+            historial = historial.filter(
+                Q(modelo__icontains=termino)
+                | Q(objeto__icontains=termino)
+                | Q(objeto_id__icontains=termino)
+                | Q(actor__nombre__icontains=termino)
+                | Q(actor__apellido__icontains=termino)
+                | Q(actor__nombre2__icontains=termino)
+                | Q(actor__apellido2__icontains=termino)
+                | Q(actor__rut__icontains=termino)
+            )
     paginacion = paginar(request, historial.order_by("-creado", "-pk"))
     etiquetas_campo = {"activo": "Estado", "is_active": "Estado", "password": "Contraseña"}
     for evento in paginacion["page_obj"].object_list:
@@ -938,21 +943,22 @@ def usuarios_lista(request):
         estado_filtro = "todos"
 
     if busqueda:
-        usuarios = usuarios.filter(
-            Q(nombre__icontains=busqueda)
-            | Q(apellido__icontains=busqueda)
-            | Q(nombre2__icontains=busqueda)
-            | Q(apellido2__icontains=busqueda)
-            | Q(email__icontains=busqueda)
-            | Q(user__username__icontains=busqueda)
-            | Q(rut__icontains=busqueda)
-            | Q(condominio__nombre__icontains=busqueda)
-            | Q(condominios_administrados__nombre__icontains=busqueda)
-            | Q(unidades_propias__numero_unidad__icontains=busqueda)
-            | Q(unidades_propias__edificio__nombre__icontains=busqueda)
-            | Q(unidades_arrendadas__numero_unidad__icontains=busqueda)
-            | Q(unidades_arrendadas__edificio__nombre__icontains=busqueda)
-        )
+        for termino in busqueda.split():
+            usuarios = usuarios.filter(
+                Q(nombre__icontains=termino)
+                | Q(apellido__icontains=termino)
+                | Q(nombre2__icontains=termino)
+                | Q(apellido2__icontains=termino)
+                | Q(email__icontains=termino)
+                | Q(user__username__icontains=termino)
+                | Q(rut__icontains=termino)
+                | Q(condominio__nombre__icontains=termino)
+                | Q(condominios_administrados__nombre__icontains=termino)
+                | Q(unidades_propias__numero_unidad__icontains=termino)
+                | Q(unidades_propias__edificio__nombre__icontains=termino)
+                | Q(unidades_arrendadas__numero_unidad__icontains=termino)
+                | Q(unidades_arrendadas__edificio__nombre__icontains=termino)
+            )
 
     usuarios = usuarios.select_related("user", "condominio").prefetch_related(
         "condominios_administrados",
@@ -1005,6 +1011,97 @@ def usuarios_lista(request):
         "roles_filtro": Usuario.Rol.choices,
         **paginacion,
     })
+
+
+@login_required
+@require_GET
+def personas_sugerencias(request):
+    """Sugerencias breves para filtros de personas, limitadas al ámbito visible del usuario."""
+    actor = obtener_usuario(request)
+    if not actor.activo:
+        return JsonResponse({"resultados": []}, status=403)
+
+    consulta = request.GET.get("q", "").strip()
+    if len(consulta) < 2:
+        return JsonResponse({"resultados": []})
+
+    condominios = actor.condominios_asignados()
+    ambito = request.GET.get("ambito", "residentes")
+    if ambito == "usuarios" and not puede_gestionar_usuarios(actor):
+        return JsonResponse({"resultados": []}, status=403)
+    if ambito == "auditoria" and actor.rol not in (
+        Usuario.Rol.SUPER, Usuario.Rol.ADMINISTRADOR, Usuario.Rol.GESTOR,
+    ):
+        return JsonResponse({"resultados": []}, status=403)
+    condominio_id = request.GET.get("condominio", "").strip()
+    if condominio_id:
+        if not condominio_id.isdigit() or not condominios.filter(pk=condominio_id).exists():
+            return JsonResponse({"resultados": []})
+        condominios = condominios.filter(pk=condominio_id)
+
+    if actor.rol == Usuario.Rol.SUPER:
+        personas = Usuario.objects.all()
+    elif actor.rol == Usuario.Rol.RESIDENTE:
+        personas = Usuario.objects.filter(pk=actor.pk)
+    else:
+        personas = Usuario.objects.filter(
+            Q(condominio__in=condominios)
+            | Q(condominios_administrados__in=condominios)
+            | Q(unidades_propias__edificio__condominio__in=condominios)
+            | Q(unidades_arrendadas__edificio__condominio__in=condominios)
+        ).exclude(rol__in=(Usuario.Rol.ADMINISTRADOR, Usuario.Rol.SUPER)).distinct()
+
+    if ambito == "residentes":
+        personas = personas.filter(rol=Usuario.Rol.RESIDENTE)
+    elif ambito == "tickets":
+        from tickets.permisos import tickets_visibles
+
+        tickets = tickets_visibles(actor)
+        if condominio_id:
+            tickets = tickets.filter(condominio_id=condominio_id)
+        personas = Usuario.objects.filter(pk__in=tickets.values("usuario_id"))
+    elif ambito == "auditoria":
+        historial = HistorialAdministrativo.objects.all()
+        if actor.rol != Usuario.Rol.SUPER:
+            historial = historial.filter(condominio__in=condominios)
+        elif condominio_id:
+            historial = historial.filter(condominio_id=condominio_id)
+        personas = Usuario.objects.filter(pk__in=historial.values("actor_id"))
+    elif ambito != "usuarios":
+        return JsonResponse({"resultados": []}, status=400)
+
+    if actor.rol == Usuario.Rol.RESIDENTE:
+        personas = personas.filter(pk=actor.pk)
+
+    compacta = "".join(caracter for caracter in consulta if caracter.isalnum()).upper()
+    coincidencia = Q()
+    for termino in consulta.split():
+        coincidencia &= (
+            Q(nombre__icontains=termino)
+            | Q(nombre2__icontains=termino)
+            | Q(apellido__icontains=termino)
+            | Q(apellido2__icontains=termino)
+            | Q(rut__icontains=termino)
+            | Q(email__icontains=termino)
+        )
+    if compacta:
+        personas = personas.annotate(
+            rut_compacto=Replace(Replace("rut", Value("-"), Value("")), Value("."), Value(""))
+        )
+        coincidencia |= Q(rut_compacto__icontains=compacta)
+
+    resultados = []
+    personas = personas.filter(coincidencia).order_by("apellido", "nombre", "pk").distinct()[:8]
+    for persona in personas:
+        nombre = " ".join(parte for parte in (
+            persona.nombre, persona.nombre2, persona.apellido, persona.apellido2,
+        ) if parte)
+        resultados.append({
+            "nombre": nombre,
+            "rut": persona.rut or "",
+            "rol": persona.get_rol_display() if hasattr(persona, "get_rol_display") else persona.rol,
+        })
+    return JsonResponse({"resultados": resultados})
 
 
 # ============================== CREAR USUARIO ==============================
@@ -1948,6 +2045,9 @@ def edificio_editar(request, edificio_id):
         "subterraneo": edificio.subterraneo,
     }
     posiciones_formulario = edificio.posiciones_omitidas or {}
+    posiciones_inactivas = list(
+        edificio.unidades.filter(activo=False).values_list("piso", "posicion")
+    )
 
     if request.method == "POST":
         nombre = request.POST.get("nombre", "").strip()
@@ -2052,12 +2152,9 @@ def edificio_editar(request, edificio_id):
                 edificio.subterraneo = subterraneo
                 edificio.save()
 
-                if configuracion_anterior != (pisos, viviendas, omitidas_limpias):
-                    creadas, desactivadas, reactivadas = edificio.sincronizar_unidades(
-                        configuracion_anterior[:2], posiciones_anteriores=posiciones_anteriores
-                    )
-                else:
-                    creadas = desactivadas = reactivadas = 0
+                creadas, desactivadas, reactivadas = edificio.sincronizar_unidades(
+                    configuracion_anterior[:2], posiciones_anteriores=posiciones_anteriores
+                )
                 if creadas or desactivadas or reactivadas:
                     messages.info(
                         request,
@@ -2081,6 +2178,7 @@ def edificio_editar(request, edificio_id):
                 "errores": errores,
                 "valores_formulario": valores_formulario,
                 "posiciones_formulario": posiciones_formulario,
+                "posiciones_inactivas": posiciones_inactivas,
                 "max_viviendas": MAX_VIVIENDAS_POR_PISO,
             }
         )
@@ -2094,6 +2192,7 @@ def edificio_editar(request, edificio_id):
             "condominio": condominio,
             "valores_formulario": valores_formulario,
             "posiciones_formulario": posiciones_formulario,
+            "posiciones_inactivas": posiciones_inactivas,
             "max_viviendas": MAX_VIVIENDAS_POR_PISO,
         }
     )

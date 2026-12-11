@@ -28,7 +28,7 @@
     </div>
 </header>
 <div class="quick-links mt-0">
-    {% if es_gestion %}{% if periodo_origen %}<a class="button button-secondary" href="{% url 'gastos_comunes:detalle' periodo_origen.id %}">← Volver al período {{ periodo_origen.mes|stringformat:"02d" }}/{{ periodo_origen.anio }}</a>{% elif desde_busqueda %}<a class="button button-secondary" href="{% url 'gastos_comunes:cuentas' %}{% if querystring_busqueda %}?{{ querystring_busqueda }}{% endif %}">← Volver a resultados</a>{% else %}<a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">← Volver a períodos</a>{% endif %}{% if ultima_liquidacion and not periodo_origen %}<a class="button button-secondary" href="{% url 'gastos_comunes:detalle' ultima_liquidacion.periodo.id %}">Abrir período actual</a>{% endif %}{% else %}<a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">Volver a mis gastos comunes</a>{% endif %}
+    {% if es_gestion %}{% if periodo_origen %}<a class="button button-secondary" href="{% url 'gastos_comunes:detalle' periodo_origen.id %}">← Volver al período {{ periodo_origen.mes|stringformat:"02d" }}/{{ periodo_origen.anio }}</a>{% elif desde_busqueda %}<a class="button button-secondary" href="{% url 'gastos_comunes:cuentas' %}{% if querystring_busqueda %}?{{ querystring_busqueda }}{% endif %}">← Volver a resultados</a>{% else %}<a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">← Volver a períodos</a>{% endif %}{% else %}<a class="button button-secondary" href="{% url 'gastos_comunes:lista' %}">Volver a mis gastos comunes</a>{% endif %}
 </div>
 
 <section class="row g-3 mb-3" aria-label="Resumen de la cuenta">

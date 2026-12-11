@@ -108,6 +108,8 @@ urlpatterns = [
 
     #============== USUARIOS ==============
 
+    path("personas/sugerencias/", personas_sugerencias, name="personas_sugerencias"),
+
     path(
         "usuarios/",
         usuarios_lista,

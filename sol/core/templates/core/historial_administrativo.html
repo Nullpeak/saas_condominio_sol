@@ -28,7 +28,7 @@
         </div>
         <div class="col-md-2"><label for="desde" class="form-label">Desde</label><input id="desde" class="form-control" type="date" name="desde" value="{{ desde }}"></div>
         <div class="col-md-2"><label for="hasta" class="form-label">Hasta</label><input id="hasta" class="form-control" type="date" name="hasta" value="{{ hasta }}"></div>
-        <div class="col-md-3"><label for="q" class="form-label">Buscar</label><input id="q" class="form-control" type="search" name="q" value="{{ busqueda }}" placeholder="Persona, registro o tipo"></div>
+        <div class="col-md-3"><label for="q" class="form-label">Buscar</label><input id="q" class="form-control" type="search" name="q" value="{{ busqueda }}" placeholder="Persona, registro o tipo" data-persona-sugerencias data-persona-ambito="auditoria" data-persona-condominio="#condominio"></div>
         <div class="col-12 d-flex gap-2"><button class="button" type="submit">Filtrar</button><a class="btn btn-outline-secondary" href="{% url 'historial_administrativo' %}">Limpiar</a></div>
     </form>
 

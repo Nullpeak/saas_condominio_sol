@@ -23,10 +23,12 @@
     .edificio-config .dist-grilla table { border-collapse: separate; border-spacing: 6px; margin: -6px; }
     .edificio-config .dist-grilla th { padding-right: 10px; color: #53657b; font-size: 13px; white-space: nowrap; }
     .edificio-config .dist-celda { min-width: 68px; height: 42px; padding: 0 9px; border: 1px solid #16816f; border-radius: 8px; background: #e8f5f1; color: #105f51; font-weight: 650; cursor: pointer; }
+    .edificio-config .dist-celda.dist-celda-inactiva { border-color: #d79b32; background: #fff5df; color: #82520b; }
     .edificio-config .dist-celda[aria-pressed="false"] { border-style: dashed; border-color: #b7c3cf; background: #f7f8fa; color: #738195; text-decoration: line-through; }
     .edificio-config .dist-celda:focus-visible { outline: 3px solid #98d4c6; outline-offset: 2px; }
     .edificio-config .dist-leyenda { display: flex; flex-wrap: wrap; gap: 10px 18px; color: #53657b; font-size: 13px; }
     .edificio-config .dist-punto { display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; border: 1px solid #16816f; border-radius: 4px; background: #e8f5f1; }
+    .edificio-config .dist-punto.inactiva { border-color: #d79b32; background: #fff5df; }
     .edificio-config .dist-punto.no { border-style: dashed; border-color: #b7c3cf; background: #f7f8fa; }
     .edificio-config .dist-resumen { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; padding: 12px 14px; border-radius: 9px; background: #f1f6f8; color: #334155; }
     .edificio-config .dist-resumen strong { color: #0f6b5c; font-size: 20px; }
@@ -63,7 +65,13 @@
             <p>{% if edificio.activo %}El edificio y sus unidades están disponibles para la comunidad.{% else %}El edificio está fuera de servicio; puedes reactivarlo cuando corresponda.{% endif %}</p>
         </div>
         <div class="estado-acciones">
-            <form method="post" action="{% url 'edificio_cambiar_estado' edificio.id %}" onsubmit="return confirm('{% if edificio.activo %}Al desactivar el edificio también se desactivarán sus unidades activas. Se conservarán sus datos e historial. ¿Continuar?{% else %}¿Reactivar el edificio y las unidades vinculadas?{% endif %}');">
+            <form method="post" action="{% url 'edificio_cambiar_estado' edificio.id %}"
+                  data-confirm-title="{% if edificio.activo %}Desactivar edificio{% else %}Reactivar edificio{% endif %}"
+                  data-confirm-subtitle="{{ edificio.nombre }}"
+                  data-confirm="{% if edificio.activo %}El edificio y sus unidades activas dejarán de estar disponibles. Si se retoma su uso, podrás reactivarlo.{% else %}El edificio volverá a estar disponible y se reactivarán las unidades que se desactivaron junto con él.{% endif %}"
+                  data-confirm-note="Se conservarán los pagos, las asignaciones y el historial del edificio."
+                  data-confirm-label="{% if edificio.activo %}Desactivar edificio{% else %}Reactivar edificio{% endif %}"
+                  data-confirm-tone="{% if edificio.activo %}danger{% else %}success{% endif %}">
                 {% csrf_token %}
                 <input type="hidden" name="volver_a_configuracion" value="1">
                 <button class="btn btn-sm {% if edificio.activo %}btn-outline-danger{% else %}btn-outline-success{% endif %}" type="submit">{% if edificio.activo %}Desactivar edificio{% else %}Reactivar edificio{% endif %}</button>
@@ -75,7 +83,7 @@
         {% csrf_token %}
         <section class="card config-card">
             <h2>Datos y capacidad</h2>
-            <p class="config-ayuda">Ajusta el nombre, la cantidad de pisos y el máximo de departamentos por piso.</p>
+            <p class="config-ayuda">Ajusta el nombre, la cantidad de pisos y las unidades previstas por piso. Luego puedes ajustar cada piso en el plano.</p>
             <div class="row g-3">
                 <div class="col-12 col-md-6">
                     <label class="form-label" for="nombre"><strong>Nombre del edificio</strong></label>
@@ -86,7 +94,7 @@
                     <input class="form-control" type="number" id="numero_pisos" name="numero_pisos" value="{{ valores_formulario.numero_pisos }}" min="2" max="20" required>
                 </div>
                 <div class="col-6 col-md-3">
-                    <label class="form-label" for="viviendas_por_piso"><strong>Máximo por piso</strong></label>
+                    <label class="form-label" for="viviendas_por_piso"><strong>Unidades por piso</strong></label>
                     <input class="form-control" type="number" id="viviendas_por_piso" name="viviendas_por_piso" value="{{ valores_formulario.viviendas_por_piso }}" min="1" max="{{ max_viviendas }}" required>
                 </div>
             </div>
@@ -100,19 +108,21 @@
             <h2>Departamentos de cada piso</h2>
             <p class="config-ayuda">Selecciona los números de unidad que existen. Así puedes indicar, por ejemplo, que el primer piso tiene solo dos departamentos.</p>
             <div class="dist-leyenda" aria-label="Leyenda de la distribución">
-                <span><i class="dist-punto"></i>Se creará o conservará</span>
+                <span><i class="dist-punto"></i>Incluida y activa</span>
+                <span><i class="dist-punto inactiva"></i>Incluida pero inactiva</span>
                 <span><i class="dist-punto no"></i>No existe; se desactivará si ya estaba creada</span>
             </div>
             <input type="hidden" name="posiciones_omitidas" id="posicionesOmitidas">
             <div class="dist-grilla" id="grillaPisos"
                  data-formato="{{ condominio.formato_numeracion }}"
-                 data-edificio="{{ edificio.numero }}" aria-live="polite"></div>
+                 data-edificio="{{ edificio.numero }}"
+                 data-edificio-activo="{{ edificio.activo|yesno:'true,false' }}" aria-live="polite"></div>
             <div class="dist-resumen" aria-live="polite">
                 <strong id="totalUnidades">—</strong>
                 <span>unidades configuradas en este edificio</span>
             </div>
             <div class="alert alert-info mt-3 mb-0">
-                Al guardar, las unidades que salgan de la distribución se desactivarán y conservarán sus pagos e historial. Las unidades que vuelvan a incluirse se reactivarán si habían quedado fuera por esta configuración.
+                Al guardar, las unidades incluidas quedarán activas si el edificio está activo. Las que queden fuera se desactivarán y conservarán sus pagos e historial.
             </div>
         </section>
 
@@ -124,6 +134,7 @@
 </main>
 
 {{ posiciones_formulario|json_script:"posicionesIniciales" }}
+{{ posiciones_inactivas|json_script:"posicionesInactivas" }}
 <script>
 (function () {
     const floors = document.getElementById("numero_pisos");
@@ -133,7 +144,9 @@
     const total = document.getElementById("totalUnidades");
     const format = grid.dataset.formato;
     const building = Number.parseInt(grid.dataset.edificio, 10);
+    const buildingActive = grid.dataset.edificioActivo === "true";
     const initial = JSON.parse(document.getElementById("posicionesIniciales").textContent || "{}");
+    const inactivePositions = new Set(JSON.parse(document.getElementById("posicionesInactivas").textContent || "[]").map(([floor, position]) => `${floor}:${position}`));
     let omitted = {};
     Object.entries(initial).forEach(([floor, units]) => {
         const f = Number(floor);
@@ -201,11 +214,15 @@
                 const cell = row.insertCell();
                 const button = document.createElement("button");
                 const exists = !(omitted[floor] || []).includes(position);
+                const currentlyInactive = exists && inactivePositions.has(`${floor}:${position}`);
                 button.type = "button";
-                button.className = "dist-celda";
+                button.className = "dist-celda" + (currentlyInactive ? " dist-celda-inactiva" : "");
                 button.textContent = unitLabel(floor, position, unitCount);
                 button.setAttribute("aria-pressed", String(exists));
-                button.setAttribute("aria-label", "Unidad " + unitLabel(floor, position, unitCount) + (exists ? ", incluida" : ", no existe"));
+                button.title = currentlyInactive
+                    ? (buildingActive ? "Está incluida, pero inactiva; se reactivará al guardar." : "Está inactiva porque el edificio está fuera de servicio.")
+                    : (exists ? "Unidad incluida y activa." : "Unidad excluida; se desactivará al guardar.");
+                button.setAttribute("aria-label", "Unidad " + unitLabel(floor, position, unitCount) + (currentlyInactive ? ", incluida pero inactiva" : (exists ? ", incluida y activa" : ", excluida")));
                 button.addEventListener("click", function () {
                     const list = omitted[floor] || [];
                     const index = list.indexOf(position);

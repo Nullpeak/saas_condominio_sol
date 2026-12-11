@@ -109,7 +109,9 @@
                             <td class="text-end">
                                 {% if reservacion.puede_editar %}<a class="btn btn-sm btn-outline-secondary mb-1" href="{% url 'reservacion_editar' reservacion.id %}">Editar</a>{% endif %}
                                 {% if reservacion.puede_cancelar %}
-                                    <form method="post" action="{% url 'reservacion_cancelar' reservacion.id %}" class="d-inline-flex flex-column align-items-end gap-1" onsubmit="return confirm('¿Quieres cancelar esta reserva? Se notificará el motivo al residente.');">
+                                    <form method="post" action="{% url 'reservacion_cancelar' reservacion.id %}" class="d-inline-flex flex-column align-items-end gap-1"
+                                          data-confirm-title="Cancelar reserva" data-confirm="Se cancelará esta reserva y se notificará el motivo al residente."
+                                          data-confirm-label="Cancelar reserva" data-confirm-tone="danger">
                                         {% csrf_token %}
                                         <label class="visually-hidden" for="motivo-{{ reservacion.id }}">Motivo de cancelación</label>
                                         <input class="form-control form-control-sm" id="motivo-{{ reservacion.id }}" name="motivo_cancelacion" maxlength="1000" required placeholder="Motivo de cancelación" style="max-width: 220px">

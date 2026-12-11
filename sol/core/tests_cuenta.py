@@ -65,10 +65,13 @@ class CuentaTests(TestCase):
         self.assertIsNone(self.dueno.rut)  # el RUT no se edita desde aquí
         self.assertEqual(self.dueno.user.email, "nuevo@x.cl")
         self.assertTrue(self.dueno.avatar.name.endswith(".jpg"))
-        self.assertLessEqual(max(Image.open(self.dueno.avatar.path).size), 512)
+        with Image.open(self.dueno.avatar.path) as avatar:
+            self.assertLessEqual(max(avatar.size), 512)
 
         # Sirve la foto a un vecino del condominio y la página renderiza
-        self.assertEqual(self.client.get(reverse("avatar_usuario", args=[self.dueno.id])).status_code, 200)
+        respuesta_avatar = self.client.get(reverse("avatar_usuario", args=[self.dueno.id]))
+        self.assertEqual(respuesta_avatar.status_code, 200)
+        respuesta_avatar.close()
         self.assertContains(self.client.get(reverse("mis_datos")), "Quitar foto")
 
         # Quitar foto
