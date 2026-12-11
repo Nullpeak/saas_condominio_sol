@@ -108,13 +108,7 @@
 
     function mostrar(clase, mensaje) { estado.className = "ed-estado " + clase; estado.textContent = mensaje; }
 
-    function cargar(f) {
-        if (!f) return;
-        nombre.textContent = f.name;
-        if (texto.value.trim() && !window.confirm("¿Reemplazar el texto actual por el del archivo? Si eliges Cancelar, el archivo igual se guardará como documento original.")) {
-            mostrar("ok", "Se mantuvo el texto actual. El archivo se guardará como documento original al publicar.");
-            return;
-        }
+    function extraerArchivo(f) {
         mostrar("cargando", "Leyendo el archivo…");
         var datos = new FormData(); datos.append("archivo", f);
         fetch(URL_EXTRAER, { method: "POST", body: datos, headers: { "X-CSRFToken": csrf }, credentials: "same-origin" })
@@ -127,6 +121,25 @@
                 texto.focus(); texto.setSelectionRange(0, 0); texto.scrollTop = 0;
             })
             .catch(function () { mostrar("error", "No se pudo leer el archivo. Revisa tu conexión e inténtalo de nuevo."); });
+    }
+
+    function cargar(f) {
+        if (!f) return;
+        nombre.textContent = f.name;
+        if (texto.value.trim()) {
+            window.confirmarEnAplicacion({
+                title: "Reemplazar texto del reglamento",
+                message: "¿Quieres cargar el texto de este archivo y reemplazar el texto que ya escribiste?",
+                note: "Si cancelas, se conservará el texto actual y el archivo podrá adjuntarse como documento original al publicar.",
+                acceptLabel: "Reemplazar texto",
+                tone: "warning",
+            }).then(function (aceptar) {
+                if (aceptar) extraerArchivo(f);
+                else mostrar("ok", "Se mantuvo el texto actual. El archivo se guardará como documento original al publicar.");
+            });
+            return;
+        }
+        extraerArchivo(f);
     }
     archivo.addEventListener("change", function () { cargar(archivo.files[0]); });
     ["dragenter", "dragover"].forEach(function (ev) { zona.addEventListener(ev, function (e) { e.preventDefault(); zona.classList.add("arrastrando"); }); });

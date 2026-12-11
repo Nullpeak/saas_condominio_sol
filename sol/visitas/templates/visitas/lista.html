@@ -106,7 +106,9 @@
                                 {% endif %}
                                 {% if visita.estado == "pendiente" and visita.fecha_visita >= hoy and puede_gestionar or visita.estado == "pendiente" and visita.fecha_visita >= hoy and visita.registrado_por_id == usuario_actual.id %}
                                     <a class="btn btn-sm btn-outline-primary" href="{% url 'visitas:editar' visita.id %}">Editar</a>
-                                    <form method="post" action="{% url 'visitas:cancelar' visita.id %}" class="d-inline" onsubmit="return confirm('¿Cancelar esta visita?');">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Cancelar</button></form>
+                                    <form method="post" action="{% url 'visitas:cancelar' visita.id %}" class="d-inline"
+                                          data-confirm-title="Cancelar visita" data-confirm="La visita quedará cancelada."
+                                          data-confirm-label="Cancelar visita" data-confirm-tone="danger">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Cancelar</button></form>
                                 {% endif %}
                             </td>
                         </tr>

@@ -114,6 +114,18 @@
 
         .page-title { font-size: 19px; font-weight: 600; }
 
+        .cad-confirm-modal .modal-content { overflow: hidden; border: 1px solid #e1e8ed; border-radius: 16px; box-shadow: 0 24px 70px rgb(15 35 50 / 22%); }
+        .cad-confirm-modal .modal-header { gap: 14px; padding: 22px 24px 12px; border: 0; }
+        .cad-confirm-modal .modal-body { padding: 4px 24px 20px; color: #526477; }
+        .cad-confirm-modal .modal-footer { gap: 8px; padding: 0 24px 22px; border: 0; }
+        .cad-confirm-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px; background: #fff2e8; color: #a44910; font-size: 20px; font-weight: 700; }
+        .cad-confirm-icon.success { background: #e8f5f1; color: #0f6b58; }
+        .cad-confirm-icon.primary { background: #eaf1fb; color: #315b91; }
+        .cad-confirm-icon.warning { background: #fff6dd; color: #8a6100; }
+        .cad-confirm-note { display: flex; gap: 10px; margin-top: 16px; padding: 13px 14px; border: 1px solid #dce8e3; border-radius: 10px; background: #f5faf8; color: #395c51; font-size: 13px; }
+        .cad-confirm-note[hidden] { display: none !important; }
+        @media (max-width: 575px) { .cad-confirm-modal .modal-header { padding: 18px 18px 10px; } .cad-confirm-modal .modal-body { padding: 4px 18px 18px; } .cad-confirm-modal .modal-footer { padding: 0 18px 18px; } }
+
         .user-area {
             display: flex;
             align-items: center;
@@ -623,11 +635,109 @@
 </div>
 {% endwith %}
 
+<div class="modal fade cad-confirm-modal" id="cadConfirmModal" tabindex="-1" aria-labelledby="cadConfirmTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="cad-confirm-icon" id="cadConfirmIcon" aria-hidden="true">!</div>
+                <div class="flex-grow-1">
+                    <h2 class="modal-title fs-5 mb-1" id="cadConfirmTitle">Confirma esta acción</h2>
+                    <div class="small text-secondary" id="cadConfirmSubtitle"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-0" id="cadConfirmMessage"></p>
+                <div class="cad-confirm-note" id="cadConfirmNote" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light border" data-bs-dismiss="modal" id="cadConfirmCancel">Cancelar</button>
+                <button type="button" class="btn btn-danger" id="cadConfirmAccept">Continuar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script
     src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"
 ></script>
 
 <script>
+(() => {
+    const modalElement = document.getElementById("cadConfirmModal");
+    const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+    const title = document.getElementById("cadConfirmTitle");
+    const subtitle = document.getElementById("cadConfirmSubtitle");
+    const message = document.getElementById("cadConfirmMessage");
+    const note = document.getElementById("cadConfirmNote");
+    const icon = document.getElementById("cadConfirmIcon");
+    const accept = document.getElementById("cadConfirmAccept");
+    const pendingForms = new WeakSet();
+    let resolveConfirmation = null;
+
+    function finish(accepted) {
+        if (!resolveConfirmation) return;
+        const resolve = resolveConfirmation;
+        resolveConfirmation = null;
+        resolve(accepted);
+        modal.hide();
+    }
+
+    window.confirmarEnAplicacion = (options = {}) => new Promise(resolve => {
+        if (resolveConfirmation) finish(false);
+        resolveConfirmation = resolve;
+        const tone = ["danger", "success", "primary", "warning"].includes(options.tone) ? options.tone : "danger";
+        title.textContent = options.title || "Confirma esta acción";
+        subtitle.textContent = options.subtitle || "";
+        subtitle.hidden = !options.subtitle;
+        message.textContent = options.message || "¿Quieres continuar?";
+        note.textContent = options.note || "";
+        note.hidden = !options.note;
+        icon.className = `cad-confirm-icon ${tone === "danger" ? "" : tone}`.trim();
+        icon.textContent = tone === "success" ? "✓" : tone === "primary" ? "?" : "!";
+        accept.className = `btn btn-${tone}`;
+        accept.textContent = options.acceptLabel || "Continuar";
+        modal.show();
+        setTimeout(() => accept.focus(), 150);
+    });
+
+    accept.addEventListener("click", () => finish(true));
+    modalElement.addEventListener("hidden.bs.modal", () => {
+        if (resolveConfirmation) {
+            const resolve = resolveConfirmation;
+            resolveConfirmation = null;
+            resolve(false);
+        }
+    });
+
+    document.addEventListener("submit", event => {
+        const form = event.target.closest("form[data-confirm]");
+        if (!form) return;
+        if (pendingForms.has(form)) {
+            pendingForms.delete(form);
+            return;
+        }
+        event.preventDefault();
+        const submitter = event.submitter;
+        window.confirmarEnAplicacion({
+            title: form.dataset.confirmTitle,
+            subtitle: form.dataset.confirmSubtitle,
+            message: form.dataset.confirm,
+            note: form.dataset.confirmNote,
+            acceptLabel: form.dataset.confirmLabel,
+            tone: form.dataset.confirmTone || "danger",
+        }).then(accepted => {
+            if (!accepted || !form.isConnected) return;
+            pendingForms.add(form);
+            if (form.requestSubmit) {
+                submitter ? form.requestSubmit(submitter) : form.requestSubmit();
+            } else {
+                form.submit();
+            }
+        });
+    }, true);
+})();
+
 // Menú hamburguesa (pantallas < 992px)
 (function () {
     const app = document.getElementById("appShell");
@@ -715,6 +825,8 @@
 
 })();
 </script>
+
+<script defer src="{% static 'core/persona_autocomplete.js' %}" data-endpoint="{% url 'personas_sugerencias' %}"></script>
 
 {% block extra_js %}
 {% endblock %}

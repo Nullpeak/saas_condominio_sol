@@ -11,7 +11,7 @@
     {% load humanize %}
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <p class="text-muted mb-0">Consulta liquidaciones, cobranza y períodos de cada comunidad.</p>
-        <div class="d-flex flex-wrap gap-2"><a class="button" href="{% url 'gastos_comunes:periodo_nuevo' %}">＋ Crear período</a><a class="button button-secondary" href="{% url 'gastos_comunes:cuentas' %}">Buscar cuenta de unidad</a>{% if puede_configurar_webpay %}<a class="button button-secondary" href="{% url 'gastos_comunes:webpay_cuentas' %}">Configurar Webpay</a>{% endif %}</div>
+        <div class="d-flex flex-wrap gap-2"><a class="button" href="{% url 'gastos_comunes:periodo_nuevo' %}">＋ Crear período</a><a class="button button-secondary" href="{% url 'gastos_comunes:historial_pagos' %}">Historial de pagos</a><a class="button button-secondary" href="{% url 'gastos_comunes:cuentas' %}">Buscar cuenta de unidad</a>{% if puede_configurar_webpay %}<a class="button button-secondary" href="{% url 'gastos_comunes:webpay_cuentas' %}">Configurar Webpay</a>{% endif %}</div>
     </div>
     <section class="row g-3 mb-4" aria-label="Resumen de períodos">
         <div class="col-12 col-sm-4"><article class="card period-summary-card h-100 mb-0"><span class="small text-muted">PERÍODOS REGISTRADOS</span><strong>{{ total_periodos|intcomma }}</strong><span class="small text-muted">En tus condominios</span></article></div>
@@ -71,6 +71,10 @@
         </div>
     </section>
 
+    <div class="d-flex justify-content-end mb-3">
+        <a class="button button-secondary" href="{% url 'gastos_comunes:historial_pagos' %}">Ver historial de pagos</a>
+    </div>
+
     {% if unidades_resumen %}
     <div class="row g-3 mb-4">
         {% for resumen in unidades_resumen %}
@@ -89,7 +93,7 @@
 
     <section class="card">
         <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3"><div><h2 class="h5 mb-1">Estado de cada liquidación</h2><p class="text-muted small mb-0">Cada gasto aparece una vez con los pagos aplicados y el saldo que queda en esa liquidación.</p></div>
-            <form method="get" class="d-flex flex-wrap gap-2 align-items-end"><div><label class="form-label small mb-1" for="filtro-unidad">Unidad</label><select class="form-select" name="unidad" id="filtro-unidad"><option value="">Todas mis unidades</option>{% for unidad in opciones_unidad %}<option value="{{ unidad.id }}" {% if filtro_unidad == unidad.id|stringformat:"s" %}selected{% endif %}>{{ unidad.edificio.condominio.nombre }} · {{ unidad.edificio.nombre }} · {{ unidad.numero_unidad }}</option>{% endfor %}</select></div><button class="button button-secondary" type="submit">Filtrar</button></form>
+            <form method="get" class="d-flex flex-wrap gap-2 align-items-end"><div><label class="form-label small mb-1" for="filtro-unidad">Unidad</label><select class="form-select" name="unidad" id="filtro-unidad"><option value="">Todas mis unidades</option>{% for unidad in opciones_unidad %}<option value="{{ unidad.id }}" {% if filtro_unidad == unidad.id|stringformat:"s" %}selected{% endif %}>{{ unidad.edificio.condominio.nombre }} · {{ unidad.edificio.nombre }} · {{ unidad.numero_unidad }}</option>{% endfor %}</select></div><div><label class="form-label small mb-1" for="filtro-anio-residente">Año</label><input class="form-control" type="number" id="filtro-anio-residente" name="anio" min="2000" max="2100" value="{{ filtro_anio }}" placeholder="Todos"></div><div><label class="form-label small mb-1" for="filtro-mes-residente">Mes</label><select class="form-select" id="filtro-mes-residente" name="mes"><option value="">Todos</option>{% for numero,nombre in meses %}<option value="{{ numero }}" {% if filtro_mes == numero|stringformat:"s" %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></div><div><label class="form-label small mb-1" for="filtro-estado-residente">Estado</label><select class="form-select" id="filtro-estado-residente" name="estado"><option value="">Todos</option><option value="pagado" {% if filtro_estado == "pagado" %}selected{% endif %}>Pagado</option><option value="abono" {% if filtro_estado == "abono" %}selected{% endif %}>Abono pendiente</option><option value="pendiente" {% if filtro_estado == "pendiente" %}selected{% endif %}>Pendiente</option><option value="vencido" {% if filtro_estado == "vencido" %}selected{% endif %}>Vencido</option></select></div><button class="button button-secondary" type="submit">Filtrar</button></form>
         </div>
         <div class="table-responsive"><table class="table align-middle mb-0">
             <thead><tr><th>Fecha</th><th>Unidad</th><th>Liquidación</th><th class="text-end">Cargo</th><th class="text-end">Abono aplicado</th><th class="text-end">Saldo de esta liquidación</th><th>Estado</th><th>Respaldo</th></tr></thead>

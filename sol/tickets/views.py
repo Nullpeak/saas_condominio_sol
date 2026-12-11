@@ -167,13 +167,16 @@ def _bandeja(request, perfil):
     else:
         f["prioridad"] = ""
     if f["q"]:
-        termino = f["q"].lstrip("#")
-        filtro = (Q(titulo__icontains=termino) | Q(descripcion__icontains=termino)
-                  | Q(usuario__nombre__icontains=termino) | Q(usuario__apellido__icontains=termino)
-                  | Q(unidad__numero_unidad__iexact=termino))
-        if termino.isdigit():
-            filtro |= Q(pk=int(termino))
-        base = base.filter(filtro)
+        for termino in f["q"].split():
+            termino = termino.lstrip("#")
+            filtro = (Q(titulo__icontains=termino) | Q(descripcion__icontains=termino)
+                      | Q(usuario__nombre__icontains=termino) | Q(usuario__apellido__icontains=termino)
+                      | Q(usuario__nombre2__icontains=termino) | Q(usuario__apellido2__icontains=termino)
+                      | Q(usuario__rut__icontains=termino)
+                      | Q(unidad__numero_unidad__iexact=termino))
+            if termino.isdigit():
+                filtro |= Q(pk=int(termino))
+            base = base.filter(filtro)
     if f["seguimiento"] == "sin_movimiento":
         # Tickets abiertos sin actividad en la última semana (enlace del panel de inicio)
         base = base.filter(estado__in=Ticket.ABIERTOS, actualizado__lte=timezone.now() - timedelta(days=7))

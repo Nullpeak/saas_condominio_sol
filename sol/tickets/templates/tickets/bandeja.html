@@ -298,7 +298,7 @@
                 {% if f.categoria %}<input type="hidden" name="categoria" value="{{ f.categoria }}">{% endif %}
                 <div class="tkx-buscar">
                     {% icono "lupa" %}
-                    <input type="search" name="q" value="{{ f.q }}" placeholder="Buscar por número, asunto, residente o unidad" aria-label="Buscar tickets">
+                    <input type="search" name="q" value="{{ f.q }}" placeholder="Buscar por número, asunto, residente o unidad" aria-label="Buscar tickets" {% if staff %}data-persona-sugerencias data-persona-ambito="tickets" data-persona-condominio="#f-condo"{% endif %}>
                 </div>
                 <details class="tkx-mas" {% if filtros_extra %}open{% endif %}>
                     <summary>{% icono "filtro" 14 %}Más filtros{% if filtros_extra %} · activos{% endif %}</summary>

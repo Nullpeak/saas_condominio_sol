@@ -263,7 +263,10 @@
 
     </div>
 
-    <div id="resultadoCambioHorario" class="alert alert-success d-none" role="status" aria-live="polite"></div>
+    <div id="resultadoCambioHorario" class="alert alert-success d-none" role="status" aria-live="polite">
+        <span id="resultadoCambioHorarioTexto"></span>
+        <button type="button" id="recargarHorario" class="btn btn-sm btn-outline-secondary ms-2" hidden>Recargar horario</button>
+    </div>
 
     <!-- AYUDA -->
     <div class="alert alert-light border calendar-help mb-3">
@@ -787,6 +790,7 @@
             <div class="modal-body">
 
                 ¿Estás seguro de que deseas eliminar este horario?
+                <div class="alert alert-danger mt-3 mb-0 d-none" id="errorEliminarHorario" role="alert"></div>
 
             </div>
 
@@ -1625,18 +1629,11 @@
 
 
             if (!response.ok || !data.ok) {
-
-                alert(
-                    data.error ||
-                    "No fue posible guardar el horario."
+                mostrarAvisoCambioHorario(
+                    (data.error || "No fue posible guardar el horario.") + " Recarga para restaurar la posición guardada.",
+                    "danger",
+                    true
                 );
-
-                /*
-                 * Recargar para recuperar
-                 * los datos originales.
-                 */
-                window.location.reload();
-
                 return;
             }
 
@@ -1668,11 +1665,11 @@
 
             console.error(error);
 
-            alert(
-                "Ocurrió un error al guardar el horario."
+            mostrarAvisoCambioHorario(
+                "Ocurrió un error al guardar el horario. Recarga para restaurar la posición guardada.",
+                "danger",
+                true
             );
-
-            window.location.reload();
 
         }
 
@@ -2194,11 +2191,23 @@
     let horarioAEliminar = null;
 
 
-    function mostrarAvisoCambioHorario(mensaje) {
+    function mostrarAvisoCambioHorario(mensaje, tipo = "success", puedeRecargar = false) {
         const aviso = document.getElementById("resultadoCambioHorario");
-        aviso.textContent = mensaje;
+        const texto = document.getElementById("resultadoCambioHorarioTexto");
+        const recargar = document.getElementById("recargarHorario");
+        texto.textContent = mensaje;
+        aviso.className = `alert alert-${tipo}`;
+        aviso.setAttribute("role", tipo === "danger" ? "alert" : "status");
+        recargar.hidden = !puedeRecargar;
         aviso.classList.remove("d-none");
         aviso.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    document.getElementById("recargarHorario").addEventListener("click", () => window.location.reload());
+    function mostrarErrorEliminarHorario(mensaje) {
+        const error = document.getElementById("errorEliminarHorario");
+        error.textContent = mensaje;
+        error.classList.remove("d-none");
     }
 
 
@@ -2218,6 +2227,8 @@
 
                     horarioAEliminar =
                         this.dataset.id;
+
+                    document.getElementById("errorEliminarHorario").classList.add("d-none");
 
 
                     const modal =
@@ -2286,22 +2297,18 @@
                 )?.hide();
                 horarioAEliminar = null;
                 mostrarAvisoCambioHorario(data.mensaje);
+                document.getElementById("errorEliminarHorario").classList.add("d-none");
                 return;
             }
 
-
-            alert(
-                data.error || "No fue posible eliminar el horario."
-            );
+            mostrarErrorEliminarHorario(data.error || "No fue posible eliminar el horario.");
 
 
         } catch (error) {
 
             console.error(error);
 
-            alert(
-                "Ocurrió un error al eliminar el horario."
-            );
+            mostrarErrorEliminarHorario("Ocurrió un error al eliminar el horario.");
 
         }
 

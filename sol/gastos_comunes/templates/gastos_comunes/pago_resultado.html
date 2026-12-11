@@ -7,7 +7,7 @@
 <header class="page-intro payment-page-intro">
     <span class="text-primary fw-semibold small">GASTOS COMUNES · COMPROBANTE</span>
     <h1>Resultado de tu pago</h1>
-    <p>{{ pago.liquidacion.periodo.condominio.nombre }} · {{ pago.liquidacion.unidad.edificio.nombre }} · Unidad {{ pago.liquidacion.unidad.numero_unidad }}</p>
+    <p>Comprobante de la operación registrada</p>
 </header>
 
 <main class="payment-result-wrap">
@@ -21,11 +21,12 @@
         </div>
         <div class="payment-amount-panel"><span>Monto pagado</span><strong>{{ pago.monto|clp }}</strong></div>
         <dl class="payment-receipt-grid">
+            <div><dt>Condominio</dt><dd>{{ pago.liquidacion.periodo.condominio.nombre }}</dd></div>
+            <div><dt>Unidad</dt><dd class="payment-unit-value">{{ pago.liquidacion.unidad.numero_unidad }}</dd></div>
             <div><dt>Período</dt><dd>{{ pago.liquidacion.periodo.mes|stringformat:"02d" }}/{{ pago.liquidacion.periodo.anio }}</dd></div>
             <div><dt>Medio de pago</dt><dd>{{ pago.get_proveedor_display }}</dd></div>
             <div><dt>Fecha de confirmación</dt><dd>{% if pago.pagado %}{{ pago.pagado|date:"d/m/Y · H:i" }}{% else %}Confirmado{% endif %}</dd></div>
             {% if pago.codigo_autorizacion %}<div><dt>Código de autorización</dt><dd>{{ pago.codigo_autorizacion }}</dd></div>{% endif %}
-            <div><dt>Unidad</dt><dd>{{ pago.liquidacion.unidad.edificio.nombre }} · {{ pago.liquidacion.unidad.numero_unidad }}</dd></div>
         </dl>
         <div class="payment-receipt-note">Guarda esta información como comprobante de la operación.</div>
     </section>
@@ -33,17 +34,20 @@
     <section class="payment-result-card payment-result-rejected" aria-labelledby="payment-status-title">
         <div class="payment-status-heading"><span class="payment-status-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><div><span class="payment-eyebrow">TRANSACCIÓN NO COMPLETADA</span><h2 id="payment-status-title">Pago rechazado</h2><p>{% if pago.proveedor == "webpay" %}Transbank no aprobó esta operación.{% else %}El proveedor de pago no aprobó esta operación.{% endif %} El saldo de la unidad continúa pendiente.</p></div></div>
         <div class="payment-amount-panel"><span>Monto intentado</span><strong>{{ pago.monto|clp }}</strong></div>
+        <dl class="payment-receipt-grid"><div><dt>Condominio</dt><dd>{{ pago.liquidacion.periodo.condominio.nombre }}</dd></div><div><dt>Unidad</dt><dd class="payment-unit-value">{{ pago.liquidacion.unidad.numero_unidad }}</dd></div><div><dt>Período</dt><dd>{{ pago.liquidacion.periodo.mes|stringformat:"02d" }}/{{ pago.liquidacion.periodo.anio }}</dd></div><div><dt>Medio de pago</dt><dd>{{ pago.get_proveedor_display }}</dd></div></dl>
         <p class="payment-help-text">Puedes revisar la cartola y volver a intentar el pago desde el período vigente.</p>
     </section>
     {% elif pago.estado == "cancelado" %}
     <section class="payment-result-card payment-result-cancelled" aria-labelledby="payment-status-title">
         <div class="payment-status-heading"><span class="payment-status-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><span class="payment-eyebrow">OPERACIÓN INTERRUMPIDA</span><h2 id="payment-status-title">Pago cancelado</h2><p>No se registró un pago. El saldo de la unidad permanece pendiente.</p></div></div>
         <div class="payment-amount-panel"><span>Monto no cobrado</span><strong>{{ pago.monto|clp }}</strong></div>
+        <dl class="payment-receipt-grid"><div><dt>Condominio</dt><dd>{{ pago.liquidacion.periodo.condominio.nombre }}</dd></div><div><dt>Unidad</dt><dd class="payment-unit-value">{{ pago.liquidacion.unidad.numero_unidad }}</dd></div><div><dt>Período</dt><dd>{{ pago.liquidacion.periodo.mes|stringformat:"02d" }}/{{ pago.liquidacion.periodo.anio }}</dd></div></dl>
     </section>
     {% else %}
     <section class="payment-result-card payment-result-pending" aria-labelledby="payment-status-title">
         <div class="payment-status-heading"><span class="payment-status-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><span class="payment-eyebrow">ESTAMOS CONSULTANDO</span><h2 id="payment-status-title">Pago en verificación</h2><p>{% if pago.proveedor == "webpay" %}Transbank todavía no confirma el resultado.{% else %}El proveedor todavía no confirma el resultado.{% endif %} Actualiza el estado antes de volver a pagar.</p></div></div>
         <div class="payment-amount-panel"><span>Monto de la operación</span><strong>{{ pago.monto|clp }}</strong></div>
+        <dl class="payment-receipt-grid"><div><dt>Condominio</dt><dd>{{ pago.liquidacion.periodo.condominio.nombre }}</dd></div><div><dt>Unidad</dt><dd class="payment-unit-value">{{ pago.liquidacion.unidad.numero_unidad }}</dd></div><div><dt>Período</dt><dd>{{ pago.liquidacion.periodo.mes|stringformat:"02d" }}/{{ pago.liquidacion.periodo.anio }}</dd></div><div><dt>Medio de pago</dt><dd>{{ pago.get_proveedor_display }}</dd></div></dl>
     </section>
     {% endif %}
 
@@ -53,16 +57,20 @@
     </section>
 
     <nav class="payment-result-actions" aria-label="Acciones del pago">
+        {% if es_gestion %}
+        <a class="button" href="{% url 'gastos_comunes:cartola_unidad' pago.liquidacion.unidad_id %}">Abrir cartola</a>
+        {% else %}
         <a class="button" href="{% url 'gastos_comunes:cartola_unidad' pago.liquidacion.unidad_id %}">Ver cartola de la unidad</a>
         <a class="button button-secondary" href="{% url 'gastos_comunes:boleta_unidad' pago.liquidacion.periodo_id pago.liquidacion.unidad_id %}">Ver desglose de esta unidad</a>
+        {% endif %}
         {% if pago.estado != "aprobado" and pago.estado != "rechazado" and pago.estado != "cancelado" %}<a class="button button-secondary" href="{% url 'gastos_comunes:pago_resultado' pago.referencia_externa %}">Actualizar estado</a>{% endif %}
-        {% if pago.estado == "rechazado" or pago.estado == "cancelado" %}
+        {% if not es_gestion %}{% if pago.estado == "rechazado" or pago.estado == "cancelado" %}
         <form method="post" action="{% url 'gastos_comunes:pago_iniciar' pago.liquidacion_id %}">
             {% csrf_token %}
             <button class="button" type="submit">Volver a intentar pago</button>
         </form>
-        {% endif %}
-        <a class="button button-secondary payment-back-link" href="{% url 'gastos_comunes:lista' %}">Volver a gastos comunes</a>
+        {% endif %}{% endif %}
+        {% if es_gestion %}<a class="button button-secondary payment-back-link" href="{{ url_historial }}">← Volver al historial de pagos</a>{% else %}<a class="button button-secondary payment-back-link" href="{% url 'gastos_comunes:lista' %}">Volver a gastos comunes</a>{% endif %}
     </nav>
 </main>
 {% endblock %}
@@ -88,6 +96,7 @@
     .payment-receipt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 0; }
     .payment-receipt-grid div { min-width: 0; padding-bottom: .75rem; border-bottom: 1px solid #e8edf2; }
     .payment-receipt-grid dt { margin-bottom: .25rem; color: #728196; font-size: .78rem; }
+    .payment-unit-value { color: #172f49; font-size: 1.15rem; font-weight: 700; }
     .payment-receipt-grid dd { margin: 0; color: #20364c; font-weight: 600; overflow-wrap: anywhere; }
     .payment-receipt-note, .payment-help-text { margin: 1rem 0 0; color: #718096; font-size: .88rem; }
     .payment-reference-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .85rem; margin: .85rem 0 1.25rem; padding: .85rem 1rem; border: 1px solid #e1e8ef; border-radius: 12px; background: rgba(255,255,255,.75); color: #68798c; font-size: .82rem; }

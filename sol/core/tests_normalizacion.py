@@ -10,7 +10,7 @@ from launch.forms import CondominioForm, SuperUsuarioForm
 from mantenimientos.models import ElementoMantenimiento
 from visitas.models import Visita
 
-from .models import Ciudad, Condominio, Edificio, Unidad, Usuario
+from .models import Ciudad, Condominio, Edificio, HistorialAdministrativo, Unidad, Usuario
 from .validators import normalizar_email, normalizar_nombre_propio, normalizar_patente
 
 
@@ -363,6 +363,59 @@ class DesactivarEdificioTests(TestCase):
         u.refresh_from_db()
         self.assertFalse(u.activo)
 
-    def test_pide_confirmacion_si_tiene_unidades_activas(self):
-        r = self.client.get(reverse("edificios_lista", args=[self.condominio.pk]))
-        self.assertContains(r, "junto con sus 4 unidades activas")
+    def test_configuracion_del_edificio_usa_confirmacion_integrada(self):
+        r = self.client.get(reverse("edificio_editar", args=[self.edificio.pk]))
+        self.assertContains(r, "cadConfirmModal")
+        self.assertContains(r, 'data-confirm-title="Desactivar edificio"')
+        self.assertNotContains(r, "onsubmit=\"return confirm(")
+
+
+class EstadoCondominioTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        ciudad = Ciudad.objects.create(nombre="Santiago")
+        self.condominio = Condominio.objects.create(nombre="Comunidad", direccion="Calle 1", ciudad=ciudad)
+        self.edificio = self.condominio.edificios_set.get(numero=1)
+        self.edificio.numero_pisos = 2
+        self.edificio.viviendas_por_piso = 2
+        self.edificio.save()
+        superuser = User.objects.create_user("super", password="x")
+        Usuario.objects.create(
+            user=superuser, nombre="Super", apellido="Admin", email="super@example.cl",
+            rol=Usuario.Rol.SUPER,
+        )
+        self.client.force_login(superuser)
+        self.url = reverse("condominio_cambiar_estado", args=[self.condominio.pk])
+        self.unidades_ids = list(self.edificio.unidades.values_list("pk", flat=True))
+        self.historial = HistorialAdministrativo.objects.create(
+            condominio=self.condominio,
+            accion=HistorialAdministrativo.Accion.CREAR,
+            modelo="Registro de prueba",
+            objeto_id="1",
+            objeto="Registro que debe conservarse",
+            campos=[],
+        )
+
+    def test_desactivar_y_reactivar_conserva_edificios_unidades_e_historial(self):
+        respuesta = self.client.post(self.url)
+        self.assertEqual(respuesta.status_code, 302)
+        self.condominio.refresh_from_db()
+        self.assertFalse(self.condominio.activo)
+        self.assertTrue(Edificio.objects.filter(pk=self.edificio.pk, condominio=self.condominio).exists())
+        self.assertEqual(list(self.edificio.unidades.values_list("pk", flat=True)), self.unidades_ids)
+        self.assertTrue(HistorialAdministrativo.objects.filter(pk=self.historial.pk).exists())
+
+        respuesta = self.client.post(self.url)
+        self.assertEqual(respuesta.status_code, 302)
+        self.condominio.refresh_from_db()
+        self.assertTrue(self.condominio.activo)
+        self.assertEqual(list(self.edificio.unidades.values_list("pk", flat=True)), self.unidades_ids)
+        self.assertTrue(HistorialAdministrativo.objects.filter(pk=self.historial.pk).exists())
+
+    def test_lista_ofrece_reactivar_y_usa_modal_sin_confirmacion_nativa(self):
+        self.client.post(self.url)
+        respuesta = self.client.get(reverse("condominios_lista"), {"estado": "inactivos"})
+        self.assertContains(respuesta, "Reactivar")
+        self.assertContains(respuesta, "cadConfirmModal")
+        self.assertContains(respuesta, 'data-confirm-title="Reactivar condominio"')
+        self.assertNotContains(respuesta, "return confirm(")

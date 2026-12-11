@@ -27,7 +27,9 @@
             <span class="badge {% if unidades_sin_alicuota == 0 and suma_alicuotas == 100 %}text-bg-success{% else %}text-bg-warning{% endif %}">Suma actual: {{ suma_alicuotas|porcentaje_aproximado }}%</span>
             {% if unidades_sin_alicuota %}<span class="text-muted">Faltan {{ unidades_sin_alicuota }} por configurar.</span>{% elif suma_alicuotas != 100 %}<span class="text-muted">Ajusta los porcentajes hasta completar 100%.</span>{% else %}<span class="text-muted">Todas están configuradas y la suma está completa.</span>{% endif %}
         </div>
-        <form method="post" class="d-inline" onsubmit="return confirm('Se reemplazarán los porcentajes de todas las unidades activas por partes iguales. Úsalo solo si el reglamento del condominio lo establece. ¿Continuar?');">{% csrf_token %}
+        <form method="post" class="d-inline" data-confirm-title="Asignar alícuotas iguales"
+              data-confirm="Se reemplazarán los porcentajes de todas las unidades activas por partes iguales. Usa esta opción solo si el reglamento del condominio lo establece."
+              data-confirm-label="Asignar partes iguales" data-confirm-tone="warning">{% csrf_token %}
             <input type="hidden" name="accion" value="alicuotas_iguales">
             <button class="button button-secondary" type="submit">Asignar partes iguales</button>
         </form>
@@ -38,7 +40,9 @@
                 <p class="small text-muted">Descarga la plantilla, completa la alícuota de cada unidad según el reglamento e impórtala. La importación reemplaza los porcentajes actuales.</p>
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <a class="button button-secondary" href="{% url 'gastos_comunes:plantilla' periodo.id 'alicuotas' %}">Descargar plantilla</a>
-                    <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-center" onsubmit="return confirm('La importación actualizará las alícuotas del condominio. ¿Deseas continuar?');">{% csrf_token %}
+                    <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-center"
+                          data-confirm-title="Importar alícuotas" data-confirm="La importación actualizará las alícuotas del condominio y reemplazará los porcentajes actuales."
+                          data-confirm-label="Importar porcentajes" data-confirm-tone="warning">{% csrf_token %}
                         <input type="hidden" name="accion" value="coeficientes">
                         <input class="form-control" style="max-width:360px" type="file" name="archivo" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" aria-label="Archivo de alícuotas" required>
                         <button class="button" type="submit">Importar porcentajes</button>
@@ -62,7 +66,7 @@
                 <p class="mb-0">Ordinario es un gasto habitual; extraordinario es una obra o gasto no habitual aprobado. No ingreses aquí una factura de agua o gas que ya cargaste como lectura individual, para evitar cobrarla dos veces. El fondo de reserva de este período es {{ periodo.recargo_reserva }}% y se calcula aparte sobre gastos ordinarios compartidos.</p>
             </div>
         </div>
-        <form method="post" enctype="multipart/form-data" id="form-gasto">{% csrf_token %}<input type="hidden" name="accion" value="agregar_gasto">
+        <form method="post" enctype="multipart/form-data" id="form-gasto">{% csrf_token %}<input type="hidden" name="accion" value="{% if gasto_en_edicion %}guardar_gasto{% else %}agregar_gasto{% endif %}">{% if gasto_en_edicion %}<input type="hidden" name="gasto_id" value="{{ gasto_en_edicion.pk }}"><div class="alert alert-info">Editando: <strong>{{ gasto_en_edicion.concepto }}</strong></div>{% endif %}
             {{ item_form.non_field_errors }}
             <div class="row g-3">
             {% for field in item_form %}
@@ -74,7 +78,7 @@
                 </div>
             {% endfor %}
             </div>
-            <button class="button mt-3" type="submit">Agregar gasto</button>
+            <button class="button mt-3" type="submit">{% if gasto_en_edicion %}Guardar cambios{% else %}Agregar gasto{% endif %}</button>{% if gasto_en_edicion %} <a class="button button-secondary mt-3" href="{% url 'gastos_comunes:detalle' periodo.id %}#form-gasto">Cancelar edición</a>{% endif %}
         </form>
     </section>
 </div>
@@ -99,8 +103,8 @@
 
 <div class="card">
     <h2 class="h5">Gastos ingresados <span class="text-muted">({{ gastos|length }})</span></h2>
-    <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Concepto</th><th>Tipo</th><th>Alcance</th><th>Total ingresado</th><th>Comprobante</th></tr></thead><tbody>
-    {% for gasto in gastos %}<tr><td>{{ gasto.concepto }}</td><td>{{ gasto.get_tipo_display }}</td><td>{{ gasto.get_alcance_display }}{% if gasto.edificio %}: {{ gasto.edificio.nombre }}{% endif %}{% if gasto.unidad %}: {{ gasto.unidad.numero_unidad }}{% endif %}</td><td>{{ gasto.monto|clp }}</td><td>{% if gasto.respaldo %}<a class="button button-secondary btn-sm d-inline-flex align-items-center gap-2" href="{% url 'gastos_comunes:respaldo_gasto' gasto.id %}" target="_blank" rel="noopener" aria-label="Ver respaldo de {{ gasto.concepto }}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Ver respaldo</span></a>{% else %}<span class="text-muted">—</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="5" class="text-muted">No se han agregado boletas compartidas.</td></tr>{% endfor %}
+    <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Concepto</th><th>Tipo</th><th>Alcance</th><th>Total ingresado</th><th>Comprobante</th>{% if periodo.estado == "borrador" %}<th>Acciones</th>{% endif %}</tr></thead><tbody>
+    {% for gasto in gastos %}<tr><td>{{ gasto.concepto }}</td><td>{{ gasto.get_tipo_display }}</td><td>{{ gasto.get_alcance_display }}{% if gasto.edificio %}: {{ gasto.edificio.nombre }}{% endif %}{% if gasto.unidad %}: {{ gasto.unidad.numero_unidad }}{% endif %}</td><td>{{ gasto.monto|clp }}</td><td>{% if gasto.respaldo %}<a class="button button-secondary btn-sm d-inline-flex align-items-center gap-2" href="{% url 'gastos_comunes:respaldo_gasto' gasto.id %}" target="_blank" rel="noopener" aria-label="Ver respaldo de {{ gasto.concepto }}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Ver respaldo</span></a>{% else %}<span class="text-muted">—</span>{% endif %}</td>{% if periodo.estado == "borrador" %}<td><div class="d-flex flex-wrap gap-2"><a class="button button-secondary btn-sm" href="?editar_gasto={{ gasto.pk }}#form-gasto" aria-label="Editar gasto {{ gasto.concepto }}">Editar</a><form method="post" data-confirm-title="Eliminar gasto" data-confirm="Se eliminará este gasto del borrador. Si ya calculaste el período, el sistema actualizará los importes." data-confirm-label="Eliminar gasto" data-confirm-tone="danger">{% csrf_token %}<input type="hidden" name="accion" value="eliminar_gasto"><input type="hidden" name="gasto_id" value="{{ gasto.pk }}"><button class="btn btn-outline-danger btn-sm" type="submit">Eliminar</button></form></div></td>{% endif %}</tr>{% empty %}<tr><td colspan="6" class="text-muted">No se han agregado boletas compartidas.</td></tr>{% endfor %}
     </tbody></table></div>
 </div>
 
@@ -162,15 +166,15 @@
     <h2 class="h5">Revisar y publicar</h2>
     <p class="text-muted">Puedes recalcular después de corregir los gastos o las lecturas. La publicación deja las liquidaciones visibles para los residentes y cierra este período a cambios.</p>
     <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="accion" value="calcular"><button class="button button-secondary" type="submit">{% if liquidaciones %}Actualizar cálculo{% else %}Calcular liquidaciones{% endif %}</button></form>
-    {% if liquidaciones %}<form method="post" class="d-inline ms-2" onsubmit="return confirm('¿Publicar las liquidaciones para residentes? El período quedará cerrado a edición.');">{% csrf_token %}<input type="hidden" name="accion" value="publicar"><button class="button" type="submit">Publicar liquidaciones</button></form>{% endif %}
-    <form method="post" action="{% url 'gastos_comunes:periodo_eliminar' periodo.id %}" class="d-inline ms-2" onsubmit="return confirm('¿Eliminar este borrador y sus datos de cálculo?');">{% csrf_token %}<button class="button button-secondary" type="submit">Eliminar borrador</button></form>
+    {% if liquidaciones %}<form method="post" class="d-inline ms-2" data-confirm-title="Publicar liquidaciones" data-confirm="Los residentes podrán ver los cobros y el período quedará cerrado a edición." data-confirm-label="Publicar período" data-confirm-tone="primary">{% csrf_token %}<input type="hidden" name="accion" value="publicar"><button class="button" type="submit">Publicar liquidaciones</button></form>{% endif %}
+    <form method="post" action="{% url 'gastos_comunes:periodo_eliminar' periodo.id %}" class="d-inline ms-2" data-confirm-title="Eliminar borrador" data-confirm="Se eliminarán este borrador y sus datos de cálculo." data-confirm-label="Eliminar borrador" data-confirm-tone="danger">{% csrf_token %}<button class="button button-secondary" type="submit">Eliminar borrador</button></form>
 </div>
 <div class="periodo-sticky-actions" role="region" aria-label="Acciones del borrador">
     <div class="container-fluid d-flex flex-wrap align-items-center justify-content-between gap-2">
         <span class="small text-muted">{% if liquidaciones %}{{ liquidaciones|length }} unidades · Cargo del período {{ total_cargo_periodo|clp }} · Saldos anteriores {{ total_saldos_anteriores|clp }} · Total a pagar {{ total_liquidaciones|clp }}{% else %}Borrador · agrega gastos y calcula para ver los importes{% endif %}</span>
         <div class="d-flex flex-wrap gap-2">
             <form method="post">{% csrf_token %}<input type="hidden" name="accion" value="calcular"><button class="button button-secondary" type="submit">{% if liquidaciones %}Recalcular{% else %}Calcular{% endif %}</button></form>
-            {% if liquidaciones %}<form method="post" onsubmit="return confirm('¿Publicar las liquidaciones para residentes? El período quedará cerrado a edición.');">{% csrf_token %}<input type="hidden" name="accion" value="publicar"><button class="button" type="submit">Publicar liquidaciones</button></form>{% endif %}
+            {% if liquidaciones %}<form method="post" data-confirm-title="Publicar liquidaciones" data-confirm="Los residentes podrán ver los cobros y el período quedará cerrado a edición." data-confirm-label="Publicar período" data-confirm-tone="primary">{% csrf_token %}<input type="hidden" name="accion" value="publicar"><button class="button" type="submit">Publicar liquidaciones</button></form>{% endif %}
         </div>
     </div>
 </div>

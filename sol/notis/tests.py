@@ -58,6 +58,15 @@ class GastosComunesTests(BaseNotis):
                                               alicuota_usada=Decimal("50"), total=Decimal("45000"))
 
     def test_publicar_periodo_avisa_a_residentes_con_liquidacion(self):
+        # Un borrador publicado debe incluir todas las unidades activas. Deja
+        # la unidad del vecino inactiva para probar que no recibe un aviso si
+        # no tiene liquidación en este período.
+        self.unidad2.activo = False
+        self.unidad2.save(update_fields=["activo"])
+        self.unidad.alicuota = Decimal("100")
+        self.unidad.save(update_fields=["alicuota"])
+        self.liq.alicuota_usada = Decimal("100")
+        self.liq.save(update_fields=["alicuota_usada"])
         with self.commit():
             publicar_periodo(self.periodo)
         aviso = self.avisos(self.residente)
