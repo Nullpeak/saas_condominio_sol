@@ -2,7 +2,12 @@
 Distribución de edificios y unidades (lo usan el launch y "Crear condominio").
 Parámetro: form (launch.forms.CondominioForm). Lee los campos edificios, numero_pisos y
 viviendas_por_piso, y escribe en el campo oculto `distribucion` un JSON que valida
-CondominioForm._plan_edificios().
+CondominioForm.planificar().
+
+Modo agregar ("Editar condominio", sin form): id_edificios, id_pisos, id_viviendas (ids de
+los campos), actuales (edificios que ya existen: el campo de edificios trae el total),
+desde (número del primer edificio nuevo), formato_fijo (formato del condominio, no se
+elige) y distribucion_valor (JSON anterior si hubo un error).
 {% endcomment %}
 <style>
     .dist { --dist-accent: var(--cad-green, var(--accent, #167c69)); --dist-line: var(--line, #e2e8f0); --dist-muted: var(--muted, #64748b); --dist-bg: var(--surface, #fff); --dist-soft: rgb(22 124 105 / 8%); margin-top: 18px; }
@@ -66,11 +71,14 @@ CondominioForm._plan_edificios().
 </style>
 
 <div class="dist" id="dist"
-     data-edificios="{{ form.edificios.id_for_label }}"
-     data-pisos="{{ form.numero_pisos.id_for_label }}"
-     data-viviendas="{{ form.viviendas_por_piso.id_for_label }}">
-    {{ form.distribucion }}
+     data-edificios="{% if form %}{{ form.edificios.id_for_label }}{% else %}{{ id_edificios }}{% endif %}"
+     data-pisos="{% if form %}{{ form.numero_pisos.id_for_label }}{% else %}{{ id_pisos }}{% endif %}"
+     data-viviendas="{% if form %}{{ form.viviendas_por_piso.id_for_label }}{% else %}{{ id_viviendas }}{% endif %}"
+     data-desde="{{ desde|default:1 }}" data-actuales="{{ actuales|default:0 }}"
+     data-formato-fijo="{{ formato_fijo|default:'' }}">
+    {% if form %}{{ form.distribucion }}{% else %}<input type="hidden" name="distribucion" value="{{ distribucion_valor|default:'' }}">{% endif %}
 
+    {% if not formato_fijo %}
     <div class="dist-bloque">
         <p class="dist-titulo">Numeración de las unidades</p>
         <p class="dist-ayuda">Ejemplo con el primer edificio, piso 3, segunda vivienda. Se elige ahora y no se puede cambiar después.</p>
@@ -86,6 +94,10 @@ CondominioForm._plan_edificios().
         {% for e in form.formato_numeracion.errors %}<p class="dist-formato-aviso visible">{{ e }}</p>{% endfor %}
     </div>
 
+    {% else %}
+    <p class="dist-formato-aviso" id="distAvisoFormato">Este condominio usa numeración corta, que admite hasta 9 viviendas por piso: con más, dos unidades podrían quedar con el mismo número.</p>
+    {% endif %}
+
     <div class="dist-bloque">
         <p class="dist-titulo">¿Hay casos especiales?</p>
         <p class="dist-ayuda">Configúralos ahora para no crear unidades que no existen.</p>
@@ -93,7 +105,7 @@ CondominioForm._plan_edificios().
         <label class="dist-check"><input type="checkbox" id="distChkSub"><span><strong>Algunos edificios tienen subterráneo</strong><small>Marca cuáles tienen y cuántos estacionamientos hay en cada uno.</small></span></label>
         <div class="dist-panel" id="distPanelSub"></div>
 
-        <label class="dist-check"><input type="checkbox" id="distChkPisos"><span><strong>Hay pisos con menos unidades</strong><small>Por ejemplo, el primer piso tiene el aseo y la escalera, o el último piso es más chico. Se aplica a todos los edificios.</small></span></label>
+        <label class="dist-check"><input type="checkbox" id="distChkPisos"><span><strong>Hay pisos con menos unidades</strong><small>Por ejemplo, el primer piso tiene el aseo y la escalera, o el último piso es más chico. Se aplica a todos los edificios{% if formato_fijo %} nuevos{% endif %}.</small></span></label>
         <div class="dist-panel" id="distPanelPisos"></div>
 
         <label class="dist-check"><input type="checkbox" id="distChkEd"><span><strong>Algunos edificios son distintos</strong><small>Otra altura, otra cantidad de viviendas por piso o sus propias unidades omitidas.</small></span></label>
@@ -120,6 +132,10 @@ CondominioForm._plan_edificios().
     var chk = { sub: document.getElementById("distChkSub"), pisos: document.getElementById("distChkPisos"), ed: document.getElementById("distChkEd") };
     var panel = { sub: document.getElementById("distPanelSub"), pisos: document.getElementById("distPanelPisos"), ed: document.getElementById("distPanelEd") };
     var MAX_VIV = 30;
+    // Modo agregar: los edificios nuevos se numeran desde `desde` y el campo de edificios trae el total
+    var desde = parseInt(raiz.dataset.desde, 10) || 1;
+    var actuales = parseInt(raiz.dataset.actuales, 10) || 0;
+    var formatoFijo = raiz.dataset.formatoFijo || "";
 
     // ---------------------------------------------------------------- estado
     var st = { sub: false, pisos: false, ed: false, omit: {}, edif: {} };
@@ -129,17 +145,21 @@ CondominioForm._plan_edificios().
     } catch (e) { /* valor inválido: se parte de cero */ }
 
     function entero(v) { var n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
-    function base() { return { e: entero(inpEd.value), p: entero(inpPi.value), v: entero(inpVi.value) }; }
+    function base() { return { e: entero(inpEd.value) - actuales, p: entero(inpPi.value), v: entero(inpVi.value) }; }
     function baseValida(b) { return b.e >= 1 && b.e <= 99 && b.p >= 2 && b.p <= 20 && b.v >= 1 && b.v <= MAX_VIV; }
     function edificio(n) {
         if (!st.edif[n]) st.edif[n] = { subt: false, est: "", distinto: false, pisos: null, viv: null, omit: {} };
         return st.edif[n];
     }
-    function formato() { var r = raiz.querySelector('input[type="radio"]:checked'); return r ? r.value : "dos_digitos"; }
+    function formato() {
+        if (formatoFijo) return formatoFijo;
+        var r = raiz.querySelector('input[type="radio"]:checked'); return r ? r.value : "dos_digitos";
+    }
 
     // --------------------------------------------------------- numeración (igual a core/numeracion.py)
     function letra(n) { var t = ""; while (n > 0) { var r = (n - 1) % 26; t = String.fromCharCode(65 + r) + t; n = Math.floor((n - 1) / 26); } return t; }
-    function etiquetaEd(n) { return ["letra", "letra_corto"].indexOf(formato()) !== -1 ? letra(n) : String(n); }
+    // n es la posición (1, 2, 3…); el número real del edificio parte en `desde`
+    function etiquetaEd(n) { var real = desde + n - 1; return ["letra", "letra_corto"].indexOf(formato()) !== -1 ? letra(real) : String(real); }
     function nombreEd(n) { return "Edificio " + etiquetaEd(n); }
     function numero(ed, piso, pos, viv) {
         var ancho = String(viv || pos).length;
@@ -295,7 +315,7 @@ CondominioForm._plan_edificios().
                 var d = {};
                 if (st.sub && e.subt) { d.subterraneo = true; d.estacionamientos = entero(e.est); }
                 if (st.ed && e.distinto) { d.distinto = true; d.pisos = e.pisos; d.viviendas = e.viv; d.omitidas = limpiar(e.omit, e.pisos, e.viv); }
-                if (Object.keys(d).length) out.edificios[n] = d;
+                if (Object.keys(d).length) out.edificios[desde + n - 1] = d;
             }
         }
         oculto.value = JSON.stringify(out);
@@ -315,7 +335,7 @@ CondominioForm._plan_edificios().
             var e = edificio(n); if (st.sub && e.subt) est += entero(e.est);
         }
         total.textContent = t.toLocaleString("es-CL");
-        det.textContent = "unidades en " + b.e + " edificio" + (b.e > 1 ? "s" : "") + (est ? " · " + est + " estacionamientos en subterráneo" : "") + ".";
+        det.textContent = "unidades en " + b.e + " edificio" + (b.e > 1 ? "s" : "") + (actuales ? (b.e > 1 ? " nuevos" : " nuevo") : "") + (est ? " · " + est + " estacionamientos en subterráneo" : "") + ".";
         if (vacios.length) { ej.textContent = "Ojo: " + vacios.join(", ") + " quedó sin unidades."; return; }
         // Primeras dos unidades que existen en el primer edificio y la última del último
         function existentes(n) {
@@ -330,6 +350,12 @@ CondominioForm._plan_edificios().
     function revisarFormato(b) {
         var max = b.v;
         if (st.ed) for (var n = 1; n <= b.e; n++) { var e = edificio(n); if (e.distinto && e.viv) max = Math.max(max, e.viv); }
+        if (formatoFijo) {
+            // El formato no se puede cambiar: solo se avisa si no admite tantas viviendas
+            var corto = ["compacto", "letra_corto"].indexOf(formatoFijo) !== -1;
+            document.getElementById("distAvisoFormato").classList.toggle("visible", corto && max > 9);
+            return;
+        }
         var compactos = ["compacto", "letra_corto"].map(function (valor) {
             return raiz.querySelector('input[type="radio"][value="' + valor + '"]');
         });

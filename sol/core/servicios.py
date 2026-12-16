@@ -86,26 +86,62 @@ def crear_condominio(datos):
         estimado_personas_departamento=datos.get("estimado_personas_departamento"),
     )
     plan = {p["numero"]: p for p in datos.get("plan_edificios") or []}
-    siguiente_estacionamiento = 1
     # A cada edificio se le asigna su configuración; al guardarlo, Edificio.save()
     # genera solo las unidades que existen (sin las posiciones omitidas).
     for edificio in condominio.edificios_set.order_by("numero"):
-        conf = plan.get(edificio.numero, {})
-        edificio.numero_pisos = conf.get("numero_pisos", datos["numero_pisos"])
-        edificio.viviendas_por_piso = conf.get("viviendas_por_piso", datos["viviendas_por_piso"])
-        edificio.posiciones_omitidas = conf.get("posiciones_omitidas", {})
-        edificio.subterraneo = conf.get("subterraneo", False)
-        edificio.save()
-        cantidad = conf.get("estacionamientos", 0)
-        if cantidad:
-            EspacioEstacionamiento.objects.bulk_create([
-                EspacioEstacionamiento(
-                    condominio=condominio, edificio=edificio, subterraneo=True,
-                    tipo=EspacioEstacionamiento.Tipo.RESIDENTE,  # sin asignar: se asignan después
-                    numero=f"E-{n:03d}",
-                )
-                for n in range(siguiente_estacionamiento, siguiente_estacionamiento + cantidad)
-            ])
-            siguiente_estacionamiento += cantidad
+        conf = plan.get(edificio.numero) or {
+            "numero_pisos": datos["numero_pisos"], "viviendas_por_piso": datos["viviendas_por_piso"],
+        }
+        configurar_edificio(edificio, conf)
     agrupar_eventos_creacion_condominio(condominio)
     return condominio
+
+
+def _siguiente_estacionamiento(condominio):
+    """Próximo número E-### libre del condominio (los estacionamientos se numeran seguidos)."""
+    usados = [
+        int(numero[2:]) for numero in condominio.estacionamientos.values_list("numero", flat=True)
+        if numero.startswith("E-") and numero[2:].isdigit()
+    ]
+    return max(usados, default=0) + 1
+
+
+def configurar_edificio(edificio, conf):
+    """
+    Aplica a un edificio sin unidades su configuración (pisos, viviendas por piso, posiciones
+    omitidas, subterráneo) y crea sus unidades y estacionamientos de subterráneo.
+    `conf` es un elemento del plan de CondominioForm.planificar().
+    """
+    edificio.numero_pisos = conf["numero_pisos"]
+    edificio.viviendas_por_piso = conf["viviendas_por_piso"]
+    edificio.posiciones_omitidas = conf.get("posiciones_omitidas") or {}
+    edificio.subterraneo = conf.get("subterraneo", False)
+    edificio.save()  # Edificio.save() genera las unidades
+    cantidad = conf.get("estacionamientos") or 0
+    if cantidad:
+        desde = _siguiente_estacionamiento(edificio.condominio)
+        EspacioEstacionamiento.objects.bulk_create([
+            EspacioEstacionamiento(
+                condominio=edificio.condominio, edificio=edificio, subterraneo=True,
+                tipo=EspacioEstacionamiento.Tipo.RESIDENTE,  # sin asignar: se asignan después
+                numero=f"E-{n:03d}",
+            )
+            for n in range(desde, desde + cantidad)
+        ])
+
+
+@transaction.atomic
+def agregar_edificios(condominio, plan):
+    """Crea los edificios nuevos de `plan` (Editar condominio) con sus unidades y estacionamientos."""
+    from .models import Edificio
+
+    creados = []
+    for conf in plan:
+        edificio = Edificio.objects.create(
+            condominio=condominio, numero=conf["numero"],
+            nombre=numeracion.nombre_edificio(conf["numero"], condominio.formato_numeracion),
+        )
+        configurar_edificio(edificio, conf)
+        creados.append(edificio)
+    return creados
+

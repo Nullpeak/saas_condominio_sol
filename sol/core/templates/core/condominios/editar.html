@@ -34,6 +34,9 @@
     .ec-aviso { display: none; margin-top: 8px; padding: 9px 12px; border-radius: 8px; font-size: 13px; }
     .ec-aviso.mas { display: block; background: #e8f5f1; color: #0f5f4f; }
     .ec-aviso.menos { display: block; background: #fff7ed; color: #9a3412; }
+    .ec-nuevos { margin-top: 18px; padding-top: 18px; border-top: 1px dashed #cbd5e1; }
+    .ec-nuevos[hidden] { display: none; }
+    .ec-nuevos-titulo { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
 
     /* Modalidad de mora como tarjetas seleccionables */
     .ec-opciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -144,7 +147,7 @@
             <!-- ============================== EDIFICIOS Y RESIDENTES ============================== -->
             <section class="ec-seccion">
                 <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16M2 21h20M9 21v-5h6v5M9 8h.01M15 8h.01M9 12h.01M15 12h.01"/></svg>Edificios y residentes</h2>
-                <p class="ec-desc">Pisos, viviendas y unidades de cada edificio se ajustan en «Edificios y unidades».</p>
+                <p class="ec-desc">Para agregar edificios, sube la cantidad: los nuevos se crean con sus pisos y departamentos. Los que ya existen se ajustan en «Edificios y unidades».</p>
                 <div class="row g-3">
                     <div class="col-md-6 ec-campo">
                         <label for="edificios">Cantidad de edificios</label>
@@ -159,6 +162,27 @@
                                value="{% if datos %}{{ datos.estimado_personas_departamento }}{% else %}{{ condominio.estimado_personas_departamento|default_if_none:'' }}{% endif %}">
                         <div class="form-text">Solo es una referencia: se avisa cuando una unidad informa más personas, pero no se bloquea.</div>
                     </div>
+                </div>
+
+                <!-- Edificios nuevos: se configuran aquí y se crean con sus departamentos al guardar -->
+                <div class="ec-nuevos" id="ecNuevos" hidden>
+                    <h3 class="ec-nuevos-titulo">Configura los edificios nuevos</h3>
+                    <p class="ec-desc mb-3">Indica la configuración más común; los casos especiales se marcan abajo. Sugerimos la de los edificios que ya existen.</p>
+                    <div class="row g-3">
+                        <div class="col-sm-6 ec-campo">
+                            <label for="nuevos_pisos">Pisos por edificio</label>
+                            <input type="number" class="form-control" id="nuevos_pisos" name="nuevos_pisos" min="2" max="20" inputmode="numeric"
+                                   value="{% if datos %}{{ datos.nuevos_pisos }}{% else %}{{ nuevos_pisos_sugeridos }}{% endif %}">
+                            <div class="form-text">Entre 2 y 20.</div>
+                        </div>
+                        <div class="col-sm-6 ec-campo">
+                            <label for="nuevas_viviendas">Viviendas por piso</label>
+                            <input type="number" class="form-control" id="nuevas_viviendas" name="nuevas_viviendas" min="1" max="{% if formato_corto %}9{% else %}30{% endif %}" inputmode="numeric"
+                                   value="{% if datos %}{{ datos.nuevas_viviendas }}{% else %}{{ nuevas_viviendas_sugeridas }}{% endif %}">
+                            <div class="form-text">{% if formato_corto %}Hasta 9 (este condominio usa numeración corta).{% else %}Entre 1 y 30.{% endif %}</div>
+                        </div>
+                    </div>
+                    {% include "core/condominios/_distribucion.html" with id_edificios="edificios" id_pisos="nuevos_pisos" id_viviendas="nuevas_viviendas" actuales=cantidad_edificios desde=siguiente_edificio formato_fijo=condominio.formato_numeracion distribucion_valor=datos.distribucion %}
                 </div>
             </section>
 
@@ -269,15 +293,21 @@
     const edificios = document.getElementById("edificios");
     const aviso = document.getElementById("ecAvisoEdificios");
     const actual = parseInt(edificios.dataset.actual, 10) || 0;
+    const nuevos = document.getElementById("ecNuevos");
+    const camposNuevos = [document.getElementById("nuevos_pisos"), document.getElementById("nuevas_viviendas")];
     function actualizarEdificios() {
         const nuevo = parseInt(edificios.value, 10);
         aviso.className = "ec-aviso";
         aviso.textContent = "";
+        // La sección de edificios nuevos solo aparece (y es obligatoria) al aumentar la cantidad
+        const agregando = nuevo > actual;
+        nuevos.hidden = !agregando;
+        camposNuevos.forEach(c => { c.required = agregando; });
         if (!nuevo || nuevo === actual) return;
         const diff = Math.abs(nuevo - actual);
         if (nuevo > actual) {
             aviso.classList.add("mas");
-            aviso.textContent = `Se ${diff === 1 ? "creará 1 edificio nuevo" : `crearán ${diff} edificios nuevos`}, sin unidades.`;
+            aviso.textContent = `Se ${diff === 1 ? "creará 1 edificio nuevo" : `crearán ${diff} edificios nuevos`} con sus departamentos. Configúralos abajo.`;
         } else {
             aviso.classList.add("menos");
             aviso.textContent = `Se ${diff === 1 ? "quitará el último edificio" : `quitarán los últimos ${diff} edificios`}. Solo se puede si no tienen unidades.`;

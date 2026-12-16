@@ -68,6 +68,23 @@
                     >{{ datos.descripcion|default:'' }}</textarea>
                 </div>
 
+                <div class="mb-3">
+                    <label for="reglas" class="form-label">
+                        Reglas de uso <span class="text-muted fw-normal">(opcional)</span>
+                    </label>
+
+                    <textarea
+                        id="reglas"
+                        name="reglas"
+                        class="form-control"
+                        rows="6"
+                        maxlength="5000"
+                        aria-describedby="reglasAyuda"
+                        placeholder="Ej.:&#10;Uso exclusivo de residentes y sus invitados.&#10;Dejar el espacio limpio y la basura en los contenedores.&#10;Prohibido el ingreso con mascotas.&#10;Los menores de 12 años deben estar acompañados por un adulto."
+                    >{{ datos.reglas|default:'' }}</textarea>
+                    <div id="reglasAyuda" class="form-text">Escribe una regla por línea. Los residentes las verán como lista en la información del área y al reservar.</div>
+                </div>
+
                 <div class="mb-4">
                     <label for="capacidad" class="form-label">
                         Capacidad

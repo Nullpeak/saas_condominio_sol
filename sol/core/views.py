@@ -1,3 +1,4 @@
+from collections import Counter
 import json
 import logging
 from decimal import Decimal, InvalidOperation
@@ -35,7 +36,7 @@ from visitas.models import Visita
 from mantenimientos.models import ElementoMantenimiento, RegistroMantenimiento
 from .paginacion import paginar
 from invitaciones.models import Invitacion
-from .servicios import cancelar_reservas_fuera_de_horario
+from .servicios import agregar_edificios, cancelar_reservas_fuera_de_horario
 
 from .validators import *
 from .numeracion import FORMATOS_CORTOS, MAX_VIVIENDAS_COMPACTO, nombre_edificio
@@ -1801,6 +1802,54 @@ def condominio_crear(request):
 
 # ============================== EDITAR CONDOMINIO ==============================
 
+def _contexto_edificios_nuevos(condominio):
+    """Valores sugeridos para los edificios que se agreguen: la configuración más común."""
+    configuraciones = Counter(
+        (e.numero_pisos, e.viviendas_por_piso)
+        for e in condominio.edificios_set.all()
+        if e.numero_pisos and e.viviendas_por_piso
+    )
+    pisos, viviendas = configuraciones.most_common(1)[0][0] if configuraciones else ("", "")
+    ultimo = condominio.edificios_set.order_by("-numero").values_list("numero", flat=True).first() or 0
+    return {
+        "nuevos_pisos_sugeridos": pisos,
+        "nuevas_viviendas_sugeridas": viviendas,
+        "siguiente_edificio": ultimo + 1,
+        "formato_corto": condominio.formato_numeracion in FORMATOS_CORTOS,
+    }
+
+
+def _plan_edificios_nuevos(datos, condominio, edificios_actuales, cantidad):
+    """Valida la configuración de los edificios que se agregan. Devuelve (plan, errores)."""
+    from launch.forms import CondominioForm, MAX_VIVIENDAS_POR_PISO
+
+    try:
+        pisos = int(datos.get("nuevos_pisos", ""))
+        viviendas = int(datos.get("nuevas_viviendas", ""))
+    except (TypeError, ValueError):
+        return [], ["Indica cuántos pisos y viviendas por piso tendrán los edificios nuevos."]
+    if not 2 <= pisos <= 20:
+        return [], ["Los edificios nuevos deben tener entre 2 y 20 pisos."]
+    if not 1 <= viviendas <= MAX_VIVIENDAS_POR_PISO:
+        return [], [f"Los edificios nuevos deben tener entre 1 y {MAX_VIVIENDAS_POR_PISO} viviendas por piso."]
+    siguiente = max((e.numero for e in edificios_actuales), default=0) + 1
+    try:
+        plan = CondominioForm.planificar(
+            range(siguiente, siguiente + cantidad), pisos, viviendas,
+            datos.get("distribucion"), condominio.formato_numeracion,
+        )
+    except ValidationError as error:
+        return [], list(error.messages)
+    if condominio.formato_numeracion in FORMATOS_CORTOS and any(
+        p["viviendas_por_piso"] > MAX_VIVIENDAS_COMPACTO for p in plan
+    ):
+        return [], [
+            f"Este condominio usa numeración corta, que admite hasta {MAX_VIVIENDAS_COMPACTO} viviendas por piso: "
+            "con más, dos unidades podrían quedar con el mismo número."
+        ]
+    return plan, []
+
+
 @login_required
 def condominio_editar(request, condominio_id):
     usuario_actual = obtener_usuario(request)
@@ -1911,19 +1960,27 @@ def condominio_editar(request, condominio_id):
         if any(edificio.unidades.exists() for edificio in edificios_a_eliminar):
             errores.append("No se puede reducir la cantidad porque los edificios que se quitarían tienen unidades. Reasigna o elimina primero esas unidades.")
 
+        # Edificios nuevos: se crean ya configurados (pisos, viviendas, omitidas, subterráneo)
+        plan_nuevos = []
+        if cantidad_edificios > cantidad_actual:
+            plan_nuevos, errores_nuevos = _plan_edificios_nuevos(
+                request.POST, condominio, edificios_actuales, cantidad_edificios - cantidad_actual,
+            )
+            errores.extend(errores_nuevos)
+
         if not errores:
             with transaction.atomic():
                 if cantidad_edificios < cantidad_actual:
                     for edificio in edificios_a_eliminar:
                         edificio.delete()
                 elif cantidad_edificios > cantidad_actual:
-                    siguiente_numero = max((edificio.numero for edificio in edificios_actuales), default=0) + 1
-                    for numero in range(siguiente_numero, siguiente_numero + cantidad_edificios - cantidad_actual):
-                        Edificio.objects.create(
-                            condominio=condominio,
-                            numero=numero,
-                            nombre=nombre_edificio(numero, condominio.formato_numeracion),
-                        )
+                    nuevos = agregar_edificios(condominio, plan_nuevos)
+                    unidades_nuevas = sum(e.unidades.count() for e in nuevos)
+                    messages.success(
+                        request,
+                        f"Se agregaron {len(nuevos)} edificio(s) con {unidades_nuevas} unidades: "
+                        + ", ".join(e.nombre for e in nuevos) + ".",
+                    )
 
                 condominio.nombre = nombre
                 condominio.direccion = direccion
@@ -1950,6 +2007,7 @@ def condominio_editar(request, condominio_id):
             "errores": errores,
             "datos": request.POST,
             "modalidad_mora": modalidad_mora,
+            **_contexto_edificios_nuevos(condominio),
         })
 
     return render(request, "core/condominios/editar.html", {
@@ -1958,6 +2016,7 @@ def condominio_editar(request, condominio_id):
         "ciudades": ciudades,
         "cantidad_edificios": condominio.edificios_set.count(),
         "modalidad_mora": condominio.modalidad_mora,
+        **_contexto_edificios_nuevos(condominio),
     })
 
 
@@ -2513,6 +2572,8 @@ def area_comun_crear(request, condominio_id):
             ""
         ).strip()
 
+        reglas = request.POST.get("reglas", "").replace("\r\n", "\n").strip()
+
         capacidad = request.POST.get(
             "capacidad",
             ""
@@ -2549,6 +2610,8 @@ def area_comun_crear(request, condominio_id):
         ).strip()
 
         errores = []
+        if len(reglas) > 5000:
+            errores.append("Las reglas de uso no pueden superar los 5.000 caracteres.")
 
         if not nombre:
             errores.append(
@@ -2625,6 +2688,7 @@ def area_comun_crear(request, condominio_id):
                 condominio=condominio,
                 nombre=nombre,
                 descripcion=descripcion,
+                reglas=reglas,
                 capacidad=capacidad_numero,
                 reservable=reservable,
                 requiere_gastos_al_dia=requiere_gastos_al_dia,
@@ -2661,6 +2725,75 @@ def area_comun_crear(request, condominio_id):
     )
 
 
+# ============================== INFORMACIÓN DE ÁREAS COMUNES ==============================
+
+DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+def resumir_horarios(horarios):
+    """
+    Agrupa los horarios semanales para mostrarlos cortos:
+    [lun..dom 12:00-23:00] -> ["Lunes a domingo · 12:00 a 23:00"].
+    """
+    por_tramo = {}
+    for h in horarios:
+        tramo = (h.hora_inicio.strftime("%H:%M"), h.hora_fin.strftime("%H:%M"))
+        por_tramo.setdefault(tramo, set()).add(h.dia_semana)
+    lineas = []
+    for (inicio, fin), dias in sorted(por_tramo.items(), key=lambda t: (min(t[1]), t[0])):
+        dias = sorted(dias)
+        grupos, grupo = [], [dias[0]]
+        for d in dias[1:]:
+            if d == grupo[-1] + 1:
+                grupo.append(d)
+            else:
+                grupos.append(grupo); grupo = [d]
+        grupos.append(grupo)
+        partes = []
+        for g in grupos:
+            if len(g) == 1:
+                partes.append(DIAS_SEMANA[g[0]])
+            elif len(g) == 2:
+                partes.append(f"{DIAS_SEMANA[g[0]]} y {DIAS_SEMANA[g[1]]}")
+            else:
+                partes.append(f"{DIAS_SEMANA[g[0]]} a {DIAS_SEMANA[g[-1]]}")
+        texto = ", ".join(partes)
+        lineas.append(f"{texto[:1].upper()}{texto[1:]} · {inicio} a {fin}")
+    return lineas
+
+
+@login_required
+def areas_comunes_info(request):
+    """Información de las áreas comunes para residentes: descripción, horarios y reglas de uso."""
+    from reglamentos.permisos import condominios_visibles
+
+    usuario_actual = obtener_usuario(request)
+    condominios = list(condominios_visibles(usuario_actual).order_by("nombre")) if usuario_actual else []
+    if not condominios:
+        return render(request, "core/areas_comunes/informacion.html", {"usuario_actual": usuario_actual, "condominios": []})
+    elegido = request.GET.get("condominio", "")
+    condominio = next((c for c in condominios if str(c.pk) == elegido), condominios[0])
+    areas = (
+        AreaComun.objects.filter(condominio=condominio, activo=True)
+        .select_related("costo").prefetch_related("horarios").order_by("nombre")
+    )
+    busqueda = " ".join(request.GET.get("q", "").split())
+    if busqueda:
+        areas = areas.filter(nombre__icontains=busqueda)
+    fichas = [
+        {"area": area, "horarios": resumir_horarios(area.horarios.all()), "reglas": area.lista_reglas}
+        for area in areas
+    ]
+    return render(request, "core/areas_comunes/informacion.html", {
+        "usuario_actual": usuario_actual,
+        "condominios": condominios,
+        "condominio": condominio,
+        "fichas": fichas,
+        "busqueda": busqueda,
+        "puede_gestionar": puede_gestionar_areas(usuario_actual),
+    })
+
+
 # ============================== EDITAR ÁREA COMÚN ==============================
 
 @login_required
@@ -2693,6 +2826,8 @@ def area_comun_editar(request, area_id):
             "descripcion",
             ""
         ).strip()
+
+        reglas = request.POST.get("reglas", "").replace("\r\n", "\n").strip()
 
         capacidad = request.POST.get(
             "capacidad",
@@ -2730,6 +2865,8 @@ def area_comun_editar(request, area_id):
         ).strip()
 
         errores = []
+        if len(reglas) > 5000:
+            errores.append("Las reglas de uso no pueden superar los 5.000 caracteres.")
 
         if not nombre:
             errores.append(
@@ -2806,6 +2943,7 @@ def area_comun_editar(request, area_id):
 
             area.nombre = nombre
             area.descripcion = descripcion
+            area.reglas = reglas
             area.capacidad = capacidad_numero
             area.reservable = reservable
             area.requiere_gastos_al_dia = requiere_gastos_al_dia
@@ -3884,6 +4022,7 @@ def reservacion_disponibilidad(request):
         ),
         "capacidad": area.capacidad,
         "reservable": area.reservable,
+        "reglas_uso": area.lista_reglas,
     }
 
     # =============================================RESPUESTA============================

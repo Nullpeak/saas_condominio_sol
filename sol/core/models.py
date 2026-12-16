@@ -500,6 +500,7 @@ class AreaComun(models.Model):
     condominio = models.ForeignKey(Condominio,on_delete=models.CASCADE,related_name="areas_comunes",)
     nombre = models.CharField(max_length=100)
     descripcion = models.TextField(blank=True)
+    reglas = models.TextField("Reglas de uso", blank=True, max_length=5000)
     activo = models.BooleanField(default=True)
     capacidad = models.PositiveSmallIntegerField(null=True, blank=True)
     reservable = models.BooleanField(default=False)
@@ -510,6 +511,12 @@ class AreaComun(models.Model):
     permite_reservas_consecutivas = models.BooleanField(default=False,)
     dias_anticipacion_maxima = models.PositiveSmallIntegerField(null=True,blank=True,validators=[MinValueValidator(1)],)
     costo = models.ForeignKey(Costo,on_delete=models.SET_NULL,null=True,blank=True,related_name="areas_comunes",)
+
+    @property
+    def lista_reglas(self):
+        """Las reglas como lista: una por línea, sin viñetas ni líneas vacías."""
+        lineas = (linea.strip().lstrip("-•*·").strip() for linea in (self.reglas or "").splitlines())
+        return [linea for linea in lineas if linea]
 
     class Meta:
         db_table = "area_comun"

@@ -30,6 +30,7 @@
 
         <div class="d-flex flex-wrap gap-2">
             <a class="button button-secondary" href="{% url 'areas_comunes_selector' %}">Cambiar condominio</a>
+            <a class="button button-secondary" href="{% url 'areas_comunes_info' %}?condominio={{ condominio.id }}">Ver como residente</a>
             <a class="button" href="{% url 'area_comun_crear' condominio.id %}">+ Nueva área común</a>
         </div>
 
@@ -114,6 +115,16 @@
                                 {% else %}
                                     -
                                 {% endif %}
+                                {% with reglas=area.lista_reglas %}
+                                {% if reglas %}
+                                <details class="mt-1" style="font-size:13px;">
+                                    <summary style="color:#167c69; cursor:pointer;">{{ reglas|length }} regla{{ reglas|length|pluralize }} de uso</summary>
+                                    <ul class="mb-0 mt-1 ps-3" style="color:#475569;">{% for regla in reglas %}<li>{{ regla }}</li>{% endfor %}</ul>
+                                </details>
+                                {% else %}
+                                <div class="mt-1" style="font-size:12.5px; color:#94a3b8;">Sin reglas de uso</div>
+                                {% endif %}
+                                {% endwith %}
 
                             </td>
 

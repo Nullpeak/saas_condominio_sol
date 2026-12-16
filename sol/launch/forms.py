@@ -160,24 +160,31 @@ class CondominioForm(forms.Form):
         return limpio
 
     def _plan_edificios(self, datos):
+        return self.planificar(
+            range(1, datos["edificios"] + 1), datos["numero_pisos"], datos["viviendas_por_piso"],
+            datos.get("distribucion"), datos.get("formato_numeracion"),
+        )
+
+    @classmethod
+    def planificar(cls, numeros, pisos, viviendas, distribucion, formato):
         """
-        Devuelve una lista con la configuración de cada edificio:
+        Configuración de cada edificio `numeros` (lo usan "Crear condominio" y el launch, y
+        "Editar condominio" para los edificios que se agregan). Devuelve una lista de
         {numero, numero_pisos, viviendas_por_piso, posiciones_omitidas, subterraneo, estacionamientos}.
         """
-        texto = (datos.get("distribucion") or "").strip()
+        texto = (distribucion or "").strip()
         try:
             dist = json.loads(texto) if texto else {}
         except ValueError:
             raise forms.ValidationError("No se pudo leer la distribución de los edificios. Vuelve a intentarlo.")
         if not isinstance(dist, dict):
             dist = {}
-        pisos, viviendas = datos["numero_pisos"], datos["viviendas_por_piso"]
-        generales = self._omitidas(dist.get("omitidas"), pisos, viviendas, "los pisos")
+        generales = cls._omitidas(dist.get("omitidas"), pisos, viviendas, "los pisos")
         por_edificio = dist.get("edificios") if isinstance(dist.get("edificios"), dict) else {}
-        etiqueta = lambda n: numeracion.nombre_edificio(n, datos.get("formato_numeracion"))
+        etiqueta = lambda n: numeracion.nombre_edificio(n, formato)
 
         plan = []
-        for numero in range(1, datos["edificios"] + 1):
+        for numero in numeros:
             conf = por_edificio.get(str(numero)) or {}
             if not isinstance(conf, dict):
                 conf = {}
@@ -190,7 +197,7 @@ class CondominioForm(forms.Form):
                     raise forms.ValidationError(f"{etiqueta(numero)}: los pisos deben estar entre 2 y 20.")
                 if not 1 <= v_ed <= MAX_VIVIENDAS_POR_PISO:
                     raise forms.ValidationError(f"{etiqueta(numero)}: las viviendas por piso deben estar entre 1 y {MAX_VIVIENDAS_POR_PISO}.")
-                omitidas = self._omitidas(conf.get("omitidas"), p_ed, v_ed, etiqueta(numero))
+                omitidas = cls._omitidas(conf.get("omitidas"), p_ed, v_ed, etiqueta(numero))
             else:
                 p_ed, v_ed, omitidas = pisos, viviendas, generales
             subterraneo = bool(conf.get("subterraneo"))

@@ -109,6 +109,37 @@ Editar área común
         </div>
 
 
+        <!-- ============================== REGLAS DE USO ============================== -->
+
+        <div style="margin-bottom: 18px;">
+
+            <label for="reglas">
+                <strong>Reglas de uso</strong> <span style="color:#6b7280;">(opcional)</span>
+            </label>
+
+            <br>
+
+            <textarea
+                id="reglas"
+                name="reglas"
+                rows="6"
+                maxlength="5000"
+                aria-describedby="reglasAyuda"
+                placeholder="Ej.:&#10;Uso exclusivo de residentes y sus invitados.&#10;Dejar el espacio limpio y la basura en los contenedores.&#10;Prohibido el ingreso con mascotas.&#10;Los menores de 12 años deben estar acompañados por un adulto."
+                style="
+                    width: 100%;
+                    padding: 10px;
+                    margin-top: 6px;
+                    border: 1px solid #d1d5db;
+                    border-radius: 7px;
+                    resize: vertical;
+                "
+            >{% if datos %}{{ datos.reglas }}{% else %}{{ area.reglas }}{% endif %}</textarea>
+            <small id="reglasAyuda" style="display:block; margin-top:6px; color:#64748b;">Escribe una regla por línea. Los residentes las verán como lista en la información del área y al reservar.</small>
+
+        </div>
+
+
         <!-- ============================== CAPACIDAD ============================== -->
 
         <div style="margin-bottom: 24px;">

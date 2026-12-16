@@ -706,18 +706,19 @@
 
             <div id="reglas-area"
                  class="card shadow-sm mt-3"
-                 style="display:none;">
+                 style="display:none; border-left: 4px solid #167c69;">
 
                 <div class="card-body">
 
-                    <h6 class="fw-semibold">
-                        Reglas del área
+                    <h6 class="fw-semibold mb-1">
+                        Reglas de uso del área
                     </h6>
 
-                    <p class="small text-muted mb-0">
-                        Las restricciones configuradas por la administración
-                        se aplican automáticamente.
+                    <p class="small text-muted mb-2">
+                        Al reservar te comprometes a respetarlas.
                     </p>
+
+                    <ul id="reglas-uso-lista" class="small mb-0 ps-3"></ul>
 
                 </div>
             </div>
@@ -926,6 +927,18 @@ function formatoFechaAPI(fecha){
 }
 
 function actualizarReglas(){
+
+    // Reglas de uso escritas por la administración (una por línea)
+    const tarjetaReglas=document.getElementById("reglas-area");
+    const listaReglas=document.getElementById("reglas-uso-lista");
+    const reglasUso=Array.isArray(reglas.reglas_uso)?reglas.reglas_uso:[];
+    listaReglas.innerHTML="";
+    reglasUso.forEach(function(regla){
+        const li=document.createElement("li");
+        li.textContent=regla;
+        listaReglas.appendChild(li);
+    });
+    tarjetaReglas.style.display=reglasUso.length?"block":"none";
 
     if(
         reglas.duracion_maxima!==null &&
@@ -1939,6 +1952,17 @@ document.getElementById(
 
 });
 
+
+// Si se llega desde "Áreas comunes" (?area=ID), se deja esa área elegida.
+// Va en DOMContentLoaded porque ahí se conectan los eventos del selector.
+document.addEventListener("DOMContentLoaded", function(){
+    const areaInicial=new URLSearchParams(window.location.search).get("area");
+    const selector=document.getElementById("area_comun");
+    if(areaInicial && selector && selector.querySelector('option[value="'+CSS.escape(areaInicial)+'"]')){
+        selector.value=areaInicial;
+        selector.dispatchEvent(new Event("change"));
+    }
+});
 </script>
 
 {% endblock %}

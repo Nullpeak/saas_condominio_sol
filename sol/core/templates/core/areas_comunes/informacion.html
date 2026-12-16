@@ -1,0 +1,105 @@
+{% extends "core/base.html" %}
+{% load moneda %}
+
+{% block title %}Áreas comunes | Comunidad al Día{% endblock %}
+{% block page_title %}Áreas comunes{% endblock %}
+
+{% block extra_css %}
+<style>
+    .ac-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+    .ac-head h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; }
+    .ac-head p { margin: 0; color: #64748b; }
+    .ac-filtros { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ac-filtros .form-select { min-width: 200px; }
+    .ac-filtros .form-control { min-width: 220px; }
+    .ac-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
+    .ac-ficha { display: flex; flex-direction: column; padding: 20px 22px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+    .ac-ficha h2 { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; font-size: 18px; font-weight: 650; }
+    .ac-estado { flex: 0 0 auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .ac-estado.reserva { background: #e8f5f1; color: #0f6b58; }
+    .ac-estado.libre { background: #f1f5f9; color: #475569; }
+    .ac-desc { margin: 0 0 12px; color: #475569; font-size: 14px; }
+    .ac-datos { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+    .ac-dato { padding: 3px 9px; border: 1px solid #e2e8f0; border-radius: 7px; background: #f8fafc; color: #334155; font-size: 12.5px; }
+    .ac-seccion { margin-top: 4px; padding-top: 12px; border-top: 1px solid #f1f5f9; }
+    .ac-seccion + .ac-seccion { margin-top: 12px; }
+    .ac-seccion h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #64748b; }
+    .ac-seccion ul { margin: 0; padding-left: 18px; color: #1f2937; font-size: 14px; line-height: 1.55; }
+    .ac-seccion li + li { margin-top: 3px; }
+    .ac-reglas li::marker { color: #167c69; }
+    .ac-vacio-texto { margin: 0; color: #94a3b8; font-size: 13.5px; }
+    .ac-acciones { margin-top: auto; padding-top: 16px; }
+    .ac-vacio { padding: 40px 24px; border: 1.5px dashed #cbd5e1; border-radius: 12px; background: #fff; text-align: center; color: #64748b; }
+    @media (max-width: 600px) {
+        .ac-grid { grid-template-columns: 1fr; }
+        .ac-filtros, .ac-filtros .form-select, .ac-filtros .form-control { width: 100%; min-width: 0; }
+        .ac-head h1 { font-size: 22px; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+{% if not condominios %}
+    <div class="ac-vacio"><h2 class="h5">No tienes un condominio asignado</h2><p class="mb-0">Cuando tengas una unidad asignada, aquí verás sus áreas comunes.</p></div>
+{% else %}
+<div class="ac-head">
+    <div>
+        <h1>Áreas comunes</h1>
+        <p>{{ condominio.nombre }} · horarios, información y reglas de uso de cada espacio.</p>
+    </div>
+    <form method="get" class="ac-filtros" role="search">
+        {% if condominios|length > 1 %}
+        <label for="acCondominio" class="visually-hidden">Condominio</label>
+        <select id="acCondominio" name="condominio" class="form-select" onchange="this.form.submit()">
+            {% for c in condominios %}<option value="{{ c.pk }}" {% if c.pk == condominio.pk %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+        </select>
+        {% else %}<input type="hidden" name="condominio" value="{{ condominio.pk }}">{% endif %}
+        <label for="acBuscar" class="visually-hidden">Buscar área común</label>
+        <input type="search" id="acBuscar" name="q" value="{{ busqueda }}" class="form-control" placeholder="Buscar por nombre">
+        <button class="button button-secondary" type="submit">Buscar</button>
+    </form>
+</div>
+
+{% if fichas %}
+<div class="ac-grid">
+    {% for f in fichas %}{% with area=f.area %}
+    <article class="ac-ficha" id="area-{{ area.pk }}">
+        <h2>{{ area.nombre }}
+            {% if area.reservable %}<span class="ac-estado reserva">Se reserva</span>{% else %}<span class="ac-estado libre">Uso libre</span>{% endif %}
+        </h2>
+        {% if area.descripcion %}<p class="ac-desc">{{ area.descripcion }}</p>{% endif %}
+        <div class="ac-datos">
+            {% if area.capacidad %}<span class="ac-dato">Hasta {{ area.capacidad }} personas</span>{% endif %}
+            {% if area.reservable and area.duracion_maxima %}<span class="ac-dato">Máximo {{ area.duracion_maxima }} h por reserva</span>{% endif %}
+            {% if area.reservable and area.dias_anticipacion_maxima %}<span class="ac-dato">Reserva con hasta {{ area.dias_anticipacion_maxima }} días</span>{% endif %}
+            {% if area.costo %}<span class="ac-dato">{{ area.costo.nombre }}: {{ area.costo.monto|clp }}</span>{% endif %}
+            {% if area.requiere_gastos_al_dia %}<span class="ac-dato">Requiere gastos comunes al día</span>{% endif %}
+        </div>
+
+        <section class="ac-seccion">
+            <h3>Horario</h3>
+            {% if f.horarios %}<ul>{% for h in f.horarios %}<li>{{ h }}</li>{% endfor %}</ul>
+            {% else %}<p class="ac-vacio-texto">Sin horario configurado.</p>{% endif %}
+        </section>
+
+        <section class="ac-seccion ac-reglas">
+            <h3>Reglas de uso</h3>
+            {% if f.reglas %}<ul>{% for regla in f.reglas %}<li>{{ regla }}</li>{% endfor %}</ul>
+            {% else %}<p class="ac-vacio-texto">La administración no ha publicado reglas para esta área.</p>{% endif %}
+        </section>
+
+        <div class="ac-acciones d-flex gap-2 flex-wrap">
+            {% if area.reservable and usuario_actual.rol == "Residente" %}<a class="button" href="{% url 'reservacion_crear' %}?area={{ area.pk }}">Reservar</a>{% endif %}
+            {% if puede_gestionar %}<a class="button button-secondary" href="{% url 'area_comun_editar' area.pk %}">Editar área y reglas</a>{% endif %}
+        </div>
+    </article>
+    {% endwith %}{% endfor %}
+</div>
+{% else %}
+    <div class="ac-vacio">
+        {% if busqueda %}<h2 class="h5">No hay áreas que coincidan con «{{ busqueda }}»</h2><p class="mb-0"><a href="?condominio={{ condominio.pk }}">Ver todas las áreas</a></p>
+        {% else %}<h2 class="h5">Este condominio aún no tiene áreas comunes habilitadas</h2>{% endif %}
+    </div>
+{% endif %}
+{% endif %}
+{% endblock %}

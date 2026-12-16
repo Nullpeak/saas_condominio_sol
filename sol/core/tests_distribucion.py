@@ -206,3 +206,68 @@ class CompactoMasDeNueveTests(TestCase):
         self.assertContains(r, "admite hasta 9")
         ed.refresh_from_db()
         self.assertEqual(ed.viviendas_por_piso, 4)
+
+
+class AgregarEdificiosTests(TestCase):
+    """Al subir la cantidad de edificios en Editar condominio, los nuevos se crean configurados."""
+
+    def setUp(self):
+        user = get_user_model().objects.create_user("admin", password="x")
+        self.ciudad = Ciudad.objects.create(nombre="Santiago")
+        base = Condominio.objects.create(nombre="Base", direccion="X", ciudad=self.ciudad, edificios=1)
+        Usuario.objects.create(user=user, nombre="A", apellido="B", email="a@x.cl",
+                               rol=Usuario.Rol.SUPER, condominio=base)
+        self.client.force_login(user)
+        self.client.post(reverse("condominio_crear"), {
+            "nombre": "Nuevo", "direccion": "Calle 1", "ciudad": "Santiago", "edificios": "2",
+            "numero_pisos": "3", "viviendas_por_piso": "4", "formato_numeracion": "dos_digitos",
+            "distribucion": json.dumps({"edificios": {"1": {"subterraneo": True, "estacionamientos": 5}}}),
+        })
+        self.condo = Condominio.objects.get(nombre="Nuevo")
+
+    def editar(self, **extra):
+        datos = {"nombre": "Nuevo", "direccion": "Calle 1", "ciudad": str(self.ciudad.pk), "edificios": "2",
+                 "activo": "on", "modalidad_mora": "reglamento_tipo"}
+        datos.update(extra)
+        return self.client.post(reverse("condominio_editar", args=[self.condo.pk]), datos)
+
+    def test_sugiere_la_configuracion_comun(self):
+        r = self.client.get(reverse("condominio_editar", args=[self.condo.pk]))
+        self.assertEqual((r.context["nuevos_pisos_sugeridos"], r.context["nuevas_viviendas_sugeridas"]), (3, 4))
+        self.assertEqual(r.context["siguiente_edificio"], 3)
+
+    def test_agrega_edificios_con_departamentos_y_estacionamientos(self):
+        r = self.editar(edificios="4", nuevos_pisos="5", nuevas_viviendas="2", distribucion=json.dumps({
+            "omitidas": {"1": [2]}, "edificios": {"4": {"subterraneo": True, "estacionamientos": 3}},
+        }))
+        self.assertEqual(r.status_code, 302)
+        e3, e4 = self.condo.edificios_set.filter(numero__in=[3, 4]).order_by("numero")
+        for ed in (e3, e4):
+            self.assertEqual((ed.numero_pisos, ed.viviendas_por_piso), (5, 2))
+            self.assertEqual(ed.unidades.count(), 5 * 2 - 1)
+        self.assertIn("3-101", numeros(e3)); self.assertNotIn("3-102", numeros(e3))
+        self.assertTrue(e4.subterraneo)
+        nuevos = list(e4.estacionamientos.order_by("numero").values_list("numero", flat=True))
+        self.assertEqual(nuevos, ["E-006", "E-007", "E-008"])          # siguen la numeración del condominio
+        self.condo.refresh_from_db()
+        self.assertEqual(self.condo.edificios, 4)
+
+    def test_sin_pisos_no_crea_nada(self):
+        r = self.editar(edificios="3", nuevos_pisos="", nuevas_viviendas="")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Indica cuántos pisos")
+        self.assertEqual(self.condo.edificios_set.count(), 2)
+
+    def test_formato_corto_no_admite_mas_de_9(self):
+        Condominio.objects.filter(pk=self.condo.pk).update(formato_numeracion="compacto")
+        r = self.editar(edificios="3", nuevos_pisos="4", nuevas_viviendas="10")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "numeración corta")
+        self.assertEqual(self.condo.edificios_set.count(), 2)
+
+    def test_letra_continua_la_secuencia(self):
+        Condominio.objects.filter(pk=self.condo.pk).update(formato_numeracion="letra")
+        self.editar(edificios="3", nuevos_pisos="2", nuevas_viviendas="1")
+        e3 = self.condo.edificios_set.get(numero=3)
+        self.assertEqual(e3.nombre, "Edificio C")
+        self.assertEqual(numeros(e3), ["C-101", "C-201"])

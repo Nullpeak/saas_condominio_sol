@@ -208,6 +208,8 @@ urlpatterns = [
         name="areas_comunes_selector"
     ),
 
+    path("areas-comunes/informacion/", areas_comunes_info, name="areas_comunes_info"),
+
     path(
         "condominios/<int:condominio_id>/areas-comunes/",
         areas_comunes_lista,
