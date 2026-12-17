@@ -7,6 +7,12 @@
 <h2>Iniciar sesión</h2>
 <p class="access-description">Usa el usuario o RUT asociado a tu cuenta.</p>
 {% if error %}<div class="notice" role="alert">{{ error }}</div>{% endif %}
+{% if cuenta_desactivada %}
+<div class="notice notice-desactivada" role="alert">
+    <strong class="titulo-aviso">Tu cuenta ha sido desactivada</strong>
+    Para recuperar el acceso, contacta a la administración de tu condominio.
+</div>
+{% endif %}
 {% if messages %}{% for message in messages %}<div class="notice {% if message.tags == 'success' %}success{% endif %}" role="status">{{ message }}</div>{% endfor %}{% endif %}
 <form method="post" autocomplete="on">
     {% csrf_token %}

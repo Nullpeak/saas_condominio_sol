@@ -123,6 +123,26 @@ def resolver_username(identificador):
 
 # ============================== AUTENTICACIÓN ==============================
 
+def _cuenta_desactivada(username, password):
+    """
+    Si el usuario y la contraseña son correctos pero la cuenta está desactivada, devuelve
+    (True, perfil). Django rechaza a los usuarios inactivos sin decir por qué; aquí se revisa
+    aparte para poder avisarle. Solo se revela con la contraseña correcta, así nadie puede
+    averiguar qué cuentas existen o están desactivadas.
+    """
+    user = User.objects.filter(username=username).first()
+    if user is None or not user.check_password(password):
+        return False, None
+    perfil = Usuario.objects.select_related("condominio").filter(user=user).first()
+    if user.is_active and (perfil is None or perfil.activo):
+        return False, None
+    return True, perfil
+
+
+def _render_cuenta_desactivada(request, perfil):
+    return render(request, "core/login.html", {"cuenta_desactivada": True})
+
+
 def login_view(request):
     if request.user.is_authenticated:
         return redirect("inicio")
@@ -149,9 +169,7 @@ def login_view(request):
                 })
 
             if not usuario.activo:
-                return render(request, "core/login.html", {
-                    "error": "Esta cuenta se encuentra desactivada."
-                })
+                return _render_cuenta_desactivada(request, usuario)
 
             login(request, usuario_django)
             HistorialAdministrativo.objects.create(
@@ -164,6 +182,10 @@ def login_view(request):
                 campos=[],
             )
             return redirect("inicio")
+
+        desactivada, perfil = _cuenta_desactivada(resolver_username(username), password)
+        if desactivada:
+            return _render_cuenta_desactivada(request, perfil)
 
         return render(request, "core/login.html", {
             "error": "Usuario o contraseña incorrectos."
