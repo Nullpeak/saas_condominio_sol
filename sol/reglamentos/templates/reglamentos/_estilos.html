@@ -26,7 +26,8 @@
     .rg-indice a:hover { background: #f1f5f9; color: var(--cad-green); }
     .rg-indice a.titulo { margin-top: 8px; font-weight: 700; color: #0f172a; }
     .rg-indice a.titulo:first-of-type { margin-top: 0; }
-    .rg-indice a.articulo { padding-left: 14px; }
+    .rg-indice a.articulo, .rg-indice a.subtitulo { padding-left: 14px; }
+    .rg-indice a.subtitulo { color: #475569; }
     .rg-indice details summary { display: none; }
 
     .rg-texto { padding: 26px 30px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; line-height: 1.7; color: #1f2937; }
@@ -36,6 +37,7 @@
     .rg-texto h2 { margin: 28px 0 10px; font-size: 18px; font-weight: 700; color: #0f172a; scroll-margin-top: 80px; }
     .rg-texto h2:first-of-type { margin-top: 0; }
     .rg-texto h3 { margin: 18px 0 4px; font-size: 15px; font-weight: 700; color: var(--cad-green); scroll-margin-top: 80px; }
+    .rg-texto h3.rg-subtitulo { margin-top: 20px; color: #1f2937; font-size: 16px; }
     .rg-texto p { margin: 0 0 10px; white-space: pre-line; }
     .rg-texto :target { animation: rg-destello 1.6s ease; }
     @keyframes rg-destello { 0% { background: #fef9c3; } 100% { background: transparent; } }

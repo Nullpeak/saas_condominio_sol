@@ -22,6 +22,26 @@
     .mini-cantidad.cero { color: #748292; }
     .mini-vacio { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 8px; border: 1px dashed #c4cdd4; border-radius: 6px; color: #718091; font-size: 10px; }
     .mini-vacio strong { color: #54697c; font-size: 14px; }
+    .ed-resumen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .ed-resumen a, .ed-resumen span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; text-decoration: none; }
+    .ed-resumen .act { background: #e8f5f1; color: #0f6b58; }
+    .ed-resumen .inact { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+    .ed-resumen .inact:hover { border-color: #94a3b8; color: #0f172a; }
+    .ed-seccion-titulo { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 17px; font-weight: 650; }
+    .ed-seccion-titulo .n { padding: 1px 9px; border-radius: 999px; background: #e8f5f1; color: #0f6b58; font-size: 13px; }
+    .ed-inactivos { margin-top: 18px; border: 1px solid #e5e7eb; border-radius: 12px; background: #f8fafc; }
+    .ed-inactivos > summary { display: flex; align-items: center; gap: 10px; padding: 16px 20px; cursor: pointer; list-style: none; }
+    .ed-inactivos > summary::-webkit-details-marker { display: none; }
+    .ed-inactivos > summary::before { content: "›"; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #e2e8f0; color: #475569; font-weight: 700; transition: transform .15s; }
+    .ed-inactivos[open] > summary::before { transform: rotate(90deg); }
+    .ed-inactivos > summary h2 { margin: 0; font-size: 16px; font-weight: 650; color: #334155; }
+    .ed-inactivos > summary .n { padding: 1px 9px; border-radius: 999px; background: #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; }
+    .ed-inactivos > summary .ayuda { margin-left: auto; color: #64748b; font-size: 13px; }
+    .ed-inactivos-cuerpo { padding: 0 20px 20px; }
+    .ed-inactivo { display: flex; flex-direction: column; height: 100%; padding: 16px; border: 1px dashed #cbd5e1; border-radius: 10px; background: #fff; }
+    .ed-inactivo h3 { margin: 0; font-size: 16px; font-weight: 650; color: #475569; }
+    .ed-inactivo .datos { margin: 6px 0 14px; color: #64748b; font-size: 13px; }
+    @media (max-width: 575.98px) { .ed-inactivos > summary .ayuda { display: none; } }
     @media (max-width: 420px) {
         .mini-piso { grid-template-columns: 45px minmax(0, 1fr) 56px; gap: 5px; padding: 5px; }
         .mini-planta { grid-template-columns: repeat(auto-fit, minmax(23px, 1fr)); gap: 3px; }
@@ -36,14 +56,22 @@
         <a class="button button-secondary mb-3" href="{% url 'condominios_lista' %}">← Volver a condominios</a>
         <h1>{{ condominio.nombre }}</h1>
         <p class="mb-0">{{ condominio.direccion }} · {{ edificios|length }} edificio{{ edificios|length|pluralize }}</p>
+        {% if edificios_inactivos %}
+        <div class="ed-resumen">
+            <span class="act">{{ edificios_activos|length }} activo{{ edificios_activos|length|pluralize }}</span>
+            <a class="inact" href="#inactivos" id="edVerInactivos">{{ edificios_inactivos|length }} inactivo{{ edificios_inactivos|length|pluralize }} ↓</a>
+        </div>
+        {% endif %}
     </div>
     <a class="button button-secondary" href="{% url 'condominio_editar' condominio.id %}">Configurar condominio</a>
 </header>
 
 <section class="card">
     {% if edificios %}
+        {% if edificios_inactivos %}<h2 class="ed-seccion-titulo">Edificios activos <span class="n">{{ edificios_activos|length }}</span></h2>{% endif %}
+        {% if not edificios_activos %}<p class="text-secondary mb-0">No hay edificios activos. Puedes reactivar alguno desde la sección de inactivos.</p>{% endif %}
         <div class="row g-3">
-            {% for edificio in edificios %}
+            {% for edificio in edificios_activos %}
                 <div class="col-12 col-md-6 col-xl-4">
                     <article class="card h-100 border shadow-sm">
                         <div class="card-body d-flex flex-column">
@@ -91,4 +119,45 @@
         <div class="text-center py-4"><h2 class="h5">Aún no hay edificios</h2><p class="text-secondary">Configura la cantidad de edificios de este condominio para comenzar.</p><a class="button" href="{% url 'condominio_editar' condominio.id %}">Configurar edificios</a></div>
     {% endif %}
 </section>
+
+{% if edificios_inactivos %}
+<details class="ed-inactivos" id="inactivos" {% if not edificios_activos %}open{% endif %}>
+    <summary>
+        <h2>Edificios inactivos</h2><span class="n">{{ edificios_inactivos|length }}</span>
+        <span class="ayuda">Fuera de servicio · se conserva su historial</span>
+    </summary>
+    <div class="ed-inactivos-cuerpo">
+        <div class="row g-3">
+            {% for edificio in edificios_inactivos %}
+            <div class="col-12 col-md-6 col-xl-4">
+                <article class="ed-inactivo">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <h3>{{ edificio.nombre }}</h3>
+                        <span class="badge text-bg-secondary">Inactivo</span>
+                    </div>
+                    <div class="datos">{{ edificio.numero_pisos|default:"—" }} piso{{ edificio.numero_pisos|pluralize }} · {{ edificio.total_unidades }} unidad{{ edificio.total_unidades|pluralize:"es" }} registrada{{ edificio.total_unidades|pluralize }}{% if edificio.subterraneo %} · con subterráneo{% endif %}</div>
+                    <div class="d-flex flex-wrap gap-2 mt-auto">
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'unidades_lista' edificio.id %}">Ver unidades</a>
+                        <a class="btn btn-sm btn-outline-success" href="{% url 'edificio_editar' edificio.id %}">Configurar o reactivar</a>
+                    </div>
+                </article>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</details>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var enlace = document.getElementById("edVerInactivos");
+    var seccion = document.getElementById("inactivos");
+    if (!enlace || !seccion) return;
+    function abrir() { seccion.open = true; }
+    enlace.addEventListener("click", abrir);
+    if (location.hash === "#inactivos") abrir();
+})();
+</script>
 {% endblock %}

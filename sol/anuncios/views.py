@@ -4,7 +4,7 @@ import mimetypes
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -92,7 +92,7 @@ def _agrupar_por_dia(anuncios):
             elif dia == ayer:
                 etiqueta = "Ayer"
             else:
-                etiqueta = dia.strftime("%d/%m/%Y")
+                etiqueta = ""  # la plantilla muestra la fecha con el día de la semana
             grupos.append({"dia": dia, "etiqueta": etiqueta, "anuncios": []})
         grupos[-1]["anuncios"].append(anuncio)
     return grupos
@@ -106,11 +106,17 @@ def lista(request):
     tipo = request.GET.get("tipo", "oficial")
     if tipo not in ("oficial", "residentes"):
         tipo = "oficial"
+    # Lo que no se había leído antes de entrar se marca como "Nuevo" en esta visita
+    modelo_lectura = LecturaAnuncioOficial if tipo == "oficial" else LecturaAnuncioResidente
+    ya_leidos = set(modelo_lectura.objects.filter(usuario=perfil).values_list("anuncio_id", flat=True))
     _marca_como_leidos(perfil, tipo)
     residentes_visibles = _anuncios_residentes_visibles(perfil)
     nuevos_residentes = residentes_visibles.exclude(
         pk__in=LecturaAnuncioResidente.objects.filter(usuario=perfil).values("anuncio_id")
     ).count()
+    nuevos_oficiales = _oficiales_visibles(perfil).exclude(
+        pk__in=LecturaAnuncioOficial.objects.filter(usuario=perfil).values("anuncio_id")
+    ).exists()
     anuncios = _oficiales_visibles(perfil) if tipo == "oficial" else _anuncios_residentes_visibles(perfil)
     busqueda = request.GET.get("q", "").strip()
     if busqueda:
@@ -147,7 +153,24 @@ def lista(request):
         else:
             anuncios = anuncios.exclude(estado=AnuncioResidente.Estado.ARCHIVADO)
     paginacion = paginar(request, anuncios.order_by("-creado", "-id"))
+    for anuncio in paginacion["page_obj"].object_list:
+        anuncio.nuevo = anuncio.pk not in ya_leidos
     grupos = _agrupar_por_dia(paginacion["page_obj"].object_list)
+    # Contadores para los filtros rápidos por estado (solo personal)
+    conteo_estados = {}
+    por_revisar = 0
+    if _staff(perfil):
+        base = _oficiales_visibles(perfil) if tipo == "oficial" else _anuncios_residentes_visibles(perfil)
+        for fila in base.order_by().values("estado").annotate(n=Count("id", distinct=True)):
+            conteo_estados[fila["estado"]] = fila["n"]
+        por_revisar = _anuncios_residentes_visibles(perfil).filter(estado=AnuncioResidente.Estado.PENDIENTE).count()
+    if tipo == "oficial":
+        opciones = [("publicado", "Publicados"), ("borrador", "Borradores"), ("archivado", "Archivados")]
+    else:
+        opciones = [("pendiente", "Por revisar"), ("publicado", "Publicados"), ("rechazado", "No aprobados"), ("archivado", "Archivados")]
+    filtros_estado = [{"valor": "", "etiqueta": "Actuales",
+                       "n": sum(n for e, n in conteo_estados.items() if e != "archivado")}]
+    filtros_estado += [{"valor": valor, "etiqueta": etiqueta, "n": conteo_estados.get(valor, 0)} for valor, etiqueta in opciones]
     return render(request, "anuncios/lista.html", {
         "perfil": perfil,
         "tipo": tipo,
@@ -161,6 +184,12 @@ def lista(request):
         "archivados_count": archivados_count,
         "estados": AnuncioOficial.Estado.choices if tipo == "oficial" else [choice for choice in AnuncioResidente.Estado.choices if choice[0] != AnuncioResidente.Estado.ARCHIVADO],
         "pendientes_revision": nuevos_residentes,
+        "nuevos_oficiales": nuevos_oficiales,
+        "por_revisar": por_revisar,
+        "conteo_estados": conteo_estados,
+        "filtros_estado": filtros_estado,
+        "hoy_anio": timezone.localdate().year,
+        "hay_filtros": bool(busqueda or desde or hasta),
         "puede_publicar_oficial": perfil.rol in ROLES_STAFF,
         "puede_crear_residente": perfil.rol == "Residente",
         "puede_moderar": perfil.rol in ROLES_STAFF,
@@ -366,8 +395,9 @@ def editar_oficial(request, anuncio_id):
     datos = request.POST if request.method == "POST" else {
         "titulo": anuncio.titulo, "descripcion": anuncio.descripcion, "alcance": anuncio.alcance,
         "condominio": str(anuncio.condominio_id),
-        "edificios": list(anuncio.edificios.values_list("id", flat=True)),
-        "unidades": list(anuncio.unidades.values_list("id", flat=True)),
+        # Como texto, igual que llegan en un POST, para marcar las casillas en la plantilla
+        "edificios": [str(pk) for pk in anuncio.edificios.values_list("id", flat=True)],
+        "unidades": [str(pk) for pk in anuncio.unidades.values_list("id", flat=True)],
     }
     return render(request, "anuncios/crear.html", {
         "perfil": perfil, "tipo": "oficial", "es_residente": False, "unidad_anuncio": None,

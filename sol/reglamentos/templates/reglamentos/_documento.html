@@ -6,12 +6,12 @@
             <summary>Índice ({{ indice|length }})</summary>
             <div>
                 <h2>Índice</h2>
-                {% for b in indice %}<a href="#{{ b.id }}" class="{{ b.tipo }}">{% if b.tipo == "articulo" %}{{ b.encabezado }}{% if b.texto %} · {{ b.texto|truncatechars:42 }}{% endif %}{% else %}{{ b.texto }}{% endif %}</a>{% endfor %}
+                {% for b in indice %}<a href="#{{ b.id }}" class="{{ b.tipo }}">{% if b.tipo == "articulo" %}{{ b.encabezado }}{% if b.nombre %} · {{ b.nombre }}{% elif b.texto %} · {{ b.texto|truncatechars:42 }}{% endif %}{% else %}{{ b.texto|truncatechars:70 }}{% endif %}</a>{% endfor %}
             </div>
         </details>
         {% else %}
         <h2>Índice</h2>
-        <p class="mb-0" style="font-size:13px;color:#64748b;">El índice se arma solo cuando el texto tiene líneas como «TÍTULO I» o «Artículo 1».</p>
+        <p class="mb-0" style="font-size:13px;color:#64748b;">El índice se arma con los títulos del documento («TÍTULO I», «I. Disposiciones generales», «Artículo 1» o los títulos de Word).</p>
         {% endif %}
     </nav>
 
@@ -23,6 +23,7 @@
         <div id="rgContenido">
         {% for b in bloques %}
             {% if b.tipo == "titulo" %}<h2 id="{{ b.id }}">{{ b.texto }}</h2>
+            {% elif b.tipo == "subtitulo" %}<h3 id="{{ b.id }}" class="rg-subtitulo">{{ b.texto }}</h3>
             {% elif b.tipo == "articulo" %}<h3 id="{{ b.id }}">{{ b.encabezado }}</h3>{% if b.texto %}<p>{{ b.texto }}</p>{% endif %}
             {% else %}<p>{{ b.texto }}</p>{% endif %}
         {% endfor %}

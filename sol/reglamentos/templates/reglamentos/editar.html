@@ -24,6 +24,8 @@
     .ed-estructura strong { color: #0f5f4f; }
     .ed-ayuda { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: #f8fafc; color: #475569; font-size: 13px; line-height: 1.5; }
     .ed-ayuda code { color: #0f5f4f; background: #e8f5f1; padding: 0 4px; border-radius: 4px; }
+    .ed-plantilla { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-color: #cfe7df; background: #f3faf7; }
+    .ed-plantilla > div { flex: 1 1 420px; }
     .ed-acciones { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 0; background: linear-gradient(to top, #f4f6f8 70%, rgb(244 246 248 / 0)); }
     .ed-acciones .ed-info { margin-right: auto; color: #64748b; font-size: 13px; }
     @media (max-width: 600px) { .ed-acciones .ed-info { display: none; } .ed-acciones .button { flex: 1; } .ed-texto { min-height: 360px; } }
@@ -64,6 +66,17 @@
         {% endif %}
     </section>
 
+    {% if plantilla %}
+    <section class="ed-seccion ed-plantilla">
+        <div>
+            <h2>¿No tienes un reglamento digital? Parte de una base</h2>
+            <p class="mb-0">Un reglamento interno de convivencia de ejemplo, con 8 títulos y 27 artículos (ruidos, mascotas, obras, áreas comunes, visitas, gastos comunes y sanciones). Cárgalo y ajusta horarios y normas a tu condominio. No reemplaza el reglamento de copropiedad inscrito.</p>
+        </div>
+        <button type="button" class="button button-secondary" id="edPlantilla">Usar reglamento base</button>
+    </section>
+    {{ plantilla|json_script:"edPlantillaTexto" }}
+    {% endif %}
+
     <section class="ed-seccion">
         <h2>Texto del reglamento</h2>
         <p>Es lo que verán los residentes, con índice y buscador.</p>
@@ -71,8 +84,9 @@
         <textarea class="ed-texto" name="texto" id="edTexto" spellcheck="true" placeholder="TÍTULO I&#10;DISPOSICIONES GENERALES&#10;&#10;Artículo 1. El presente reglamento...">{{ texto }}</textarea>
         <div class="ed-estructura" id="edEstructura" aria-live="polite"></div>
         <div class="ed-ayuda">
-            Para que se arme el índice, escribe cada título en su propia línea (<code>TÍTULO I</code>, <code>CAPÍTULO 2</code>, <code>DISPOSICIONES TRANSITORIAS</code>)
-            y empieza cada artículo con <code>Artículo 1.</code> o <code>Art. 1</code>. Deja una línea en blanco entre párrafos.
+            Para que se arme el índice, escribe cada título en su propia línea (<code>TÍTULO I</code>, <code>CAPÍTULO 2</code>, <code>I. Disposiciones generales</code>)
+            y empieza cada artículo con <code>Artículo 1.</code> o <code>Art. 1</code>. También puedes marcar un título con <code>#</code> y un subtítulo con <code>##</code> al inicio de la línea.
+            Al cargar un Word, sus títulos (estilos «Título 1», «Título 2») se marcan solos y su tabla de contenidos se omite. Deja una línea en blanco entre párrafos.
         </div>
     </section>
 
@@ -154,6 +168,9 @@
     var ORD = "PRIMERO|SEGUNDO|TERCERO|CUARTO|QUINTO|SEXTO|S[ÉE]PTIMO|OCTAVO|NOVENO|D[ÉE]CIMO|[ÚU]NICO|FINAL|TRANSITORIO";
     var reTitulo = new RegExp("^(?:(?:T[ÍI]TULO|CAP[ÍI]TULO|P[ÁA]RRAFO|SECCI[ÓO]N)\\s+(?:[IVXLCDM]+|\\d+|" + ORD + ")\\b|DISPOSICI[ÓO]N(?:ES)?\\s+(?:GENERALES|TRANSITORIAS?|FINALES?)\\b)", "i");
     var reArticulo = new RegExp("^(?:ART[ÍI]CULO|ART\\.)\\s*(?:\\d+|" + ORD + ")", "i");
+    var reMarca = /^(#{1,3})\s+\S/;
+    var reRomano = /^[IVXLC]{1,6}[.)]\s+[A-ZÁÉÍÓÚÑ¿¡"«].{1,100}$/;
+    var reLineaIndice = /(?:\.{3,}|…+|\s|\.|\t)\s*\d{1,4}$/;
     function analizar() {
         var t = 0, a = 0, soloNumero = false;
         var reSoloNumero = new RegExp("^\\S+\\s+(?:[IVXLCDM]+|\\d+|" + ORD + ")\\.?$", "i");
@@ -163,18 +180,44 @@
             // "TÍTULO I" + su nombre en mayúsculas en la línea siguiente cuentan como un solo título
             if (soloNumero && l === l.toUpperCase() && l.length <= 100 && !reArticulo.test(l)) { soloNumero = false; return; }
             soloNumero = false;
+            var marca = l.match(reMarca);
+            if (marca) { if (reArticulo.test(l.replace(/^#+\s+/, ""))) a++; else t++; return; }
+            if (reRomano.test(l) && !reLineaIndice.test(l) && l.split(". ").length <= 2) { t++; return; }
             if (reArticulo.test(l)) a++;
             else if (reTitulo.test(l) && l.length <= 120) { t++; soloNumero = reSoloNumero.test(l); }
         });
         var palabras = (texto.value.match(/\S+/g) || []).length;
         estructura.innerHTML = palabras
             ? "<span>Índice: <strong>" + t + "</strong> título" + (t === 1 ? "" : "s") + " y <strong>" + a + "</strong> artículo" + (a === 1 ? "" : "s") + "</span><span>" + palabras.toLocaleString("es-CL") + " palabras</span>"
-              + (a === 0 ? "<span>No se detectaron artículos: el texto se mostrará sin índice.</span>" : "")
+              + (a + t === 0 ? "<span>No se detectaron títulos ni artículos: el texto se mostrará sin índice.</span>" : "")
             : "";
     }
     var temporizador;
     texto.addEventListener("input", function () { clearTimeout(temporizador); temporizador = setTimeout(analizar, 250); });
     analizar();
+
+    // Reglamento base: reemplaza el texto (pidiendo confirmación si ya hay algo escrito)
+    var botonPlantilla = document.getElementById("edPlantilla");
+    if (botonPlantilla) {
+        var plantilla = JSON.parse(document.getElementById("edPlantillaTexto").textContent);
+        var usarPlantilla = function () {
+            texto.value = plantilla;
+            analizar();
+            if (!document.getElementById("edNota").value) document.getElementById("edNota").value = "Reglamento interno de convivencia";
+            mostrar("ok", "Se cargó el reglamento base. Revisa los horarios, plazos y normas antes de publicar.");
+            texto.focus(); texto.setSelectionRange(0, 0); texto.scrollTop = 0;
+        };
+        botonPlantilla.addEventListener("click", function () {
+            if (!texto.value.trim()) { usarPlantilla(); return; }
+            window.confirmarEnAplicacion({
+                title: "Usar reglamento base",
+                message: "Se reemplazará el texto que hay ahora en el editor por el reglamento base.",
+                note: "La versión publicada no cambia hasta que publiques.",
+                acceptLabel: "Reemplazar texto",
+                tone: "warning",
+            }).then(function (aceptar) { if (aceptar) usarPlantilla(); });
+        });
+    }
 
     form.addEventListener("submit", function () { enviando = true; document.getElementById("edPublicar").disabled = true; });
     window.addEventListener("beforeunload", function (e) {

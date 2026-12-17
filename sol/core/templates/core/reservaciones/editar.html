@@ -1,38 +1,173 @@
 {% extends "core/base.html" %}
 
 {% block title %}Editar reserva | Comunidad al Día{% endblock %}
-{% block page_title %}Editar reserva{% endblock %}
+{% block page_title %}Reservas{% endblock %}
+{% block extra_css %}{% include "core/reservaciones/_estilos.html" %}
+<style>
+.rs-editar{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+@media (max-width:991.98px){.rs-editar{grid-template-columns:minmax(0,1fr)}}
+.rs-actual dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;font-size:14px}
+.rs-actual dt{color:#64748b;font-weight:500}
+.rs-actual dd{margin:0;font-weight:600;color:#0f172a}
+.rs-actual dd::first-letter{text-transform:uppercase}
+.rs-seccion{padding-top:16px;margin-top:16px;border-top:1px solid #eef1f4}
+.rs-seccion:first-of-type{padding-top:0;margin-top:0;border-top:0}
+.rs-seccion h3{margin:0 0 12px;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+.rs-acciones-form{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+</style>
+{% endblock %}
 
 {% block content %}
-<section class="card">
-    <div class="mb-4">
-        <h1 class="h4 mb-1">Editar reserva</h1>
-        <p class="text-secondary mb-0">Al guardar se volverán a comprobar el horario, los topes, la capacidad y los cruces con otras reservas.</p>
+<div class="rs-head">
+    <div>
+        <a class="rs-volver" href="{% url 'reservaciones_lista' %}">‹ Reservas</a>
+        <h1>Editar reserva</h1>
+        <p>Al guardar se vuelven a revisar el horario del área, los topes, la capacidad y los cruces con otras reservas.</p>
     </div>
-    {% if errores %}<div class="alert alert-danger">{% for error in errores %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
-    <form method="post" class="row g-3">
-        {% csrf_token %}
-        <div class="col-md-6">
-            <label for="area_comun" class="form-label">Área común</label>
-            <select id="area_comun" name="area_comun" class="form-select" required>
-                {% for area in areas %}<option value="{{ area.pk }}" {% if datos.area_comun == area.pk|stringformat:"s" or not datos and reservacion.area_comun_id == area.pk %}selected{% endif %}>{{ area.nombre }}{% if area.capacidad %} · capacidad {{ area.capacidad }} personas{% endif %}</option>{% endfor %}
-            </select>
-        </div>
-        <div class="col-md-6">
-            <label for="unidad" class="form-label">Unidad</label>
-            <select id="unidad" name="unidad" class="form-select" required>
-                {% for unidad in unidades %}<option value="{{ unidad.pk }}" {% if datos.unidad == unidad.pk|stringformat:"s" or not datos and reservacion.unidad_id == unidad.pk %}selected{% endif %}>{{ unidad.edificio.nombre }} · {{ unidad.numero_unidad }}</option>{% endfor %}
-            </select>
-        </div>
-        <div class="col-md-6"><label for="fecha_reserva" class="form-label">Inicio</label><input type="datetime-local" id="fecha_reserva" name="fecha_reserva" class="form-control" value="{{ datos.fecha_reserva|default:fecha_inicio }}" required></div>
-        <div class="col-md-6"><label for="fin_reserva" class="form-label">Término</label><input type="datetime-local" id="fin_reserva" name="fin_reserva" class="form-control" value="{{ datos.fin_reserva|default:fecha_termino }}" required></div>
-        <div class="col-md-6">
-            <label for="cantidad_personas" class="form-label">Personas que asistirán</label>
-            <input type="number" id="cantidad_personas" name="cantidad_personas" class="form-control" min="1" max="1000" value="{{ cantidad_personas_edicion }}" required>
-            <small class="form-text text-muted">{{ reservacion.area_comun.capacidad|default:"Sin límite configurado" }}{% if reservacion.area_comun.capacidad %} personas como máximo en el área{% endif %}.</small>
-        </div>
-        <div class="col-12"><label for="notas" class="form-label">Notas</label><textarea id="notas" name="notas" rows="3" class="form-control">{{ notas_edicion }}</textarea></div>
-        <div class="col-12 d-flex gap-2"><button class="button" type="submit">Guardar cambios</button><a class="btn btn-outline-secondary" href="{% url 'reservaciones_lista' %}">Cancelar</a></div>
-    </form>
-</section>
+</div>
+
+{% if errores %}
+<div class="alert alert-danger" role="alert" tabindex="-1" id="rsErrores">
+    <strong class="d-block mb-1">No se guardaron los cambios.</strong>
+    <ul class="mb-0 ps-3">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="rs-editar">
+    <section class="rs-card">
+        <form method="post" id="rsFormEditar">
+            {% csrf_token %}
+            <div class="rs-seccion">
+                <h3>Área y unidad</h3>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="area_comun" class="rs-label">Área común</label>
+                        <select id="area_comun" name="area_comun" class="form-select" required>
+                            {% for area in areas %}<option value="{{ area.pk }}" data-capacidad="{{ area.capacidad|default:'' }}" data-duracion="{{ area.duracion_maxima|default:'' }}" {% if datos.area_comun == area.pk|stringformat:"s" or not datos and reservacion.area_comun_id == area.pk %}selected{% endif %}>{{ area.nombre }}</option>{% endfor %}
+                        </select>
+                        <div class="form-text" id="rsAyudaArea"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="unidad" class="rs-label">Unidad</label>
+                        <select id="unidad" name="unidad" class="form-select" required>
+                            {% for unidad in unidades %}<option value="{{ unidad.pk }}" {% if datos.unidad == unidad.pk|stringformat:"s" or not datos and reservacion.unidad_id == unidad.pk %}selected{% endif %}>{{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="rs-seccion">
+                <h3>Horario</h3>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="fecha_reserva" class="rs-label">Inicio</label>
+                        <input type="datetime-local" id="fecha_reserva" name="fecha_reserva" class="form-control" value="{{ datos.fecha_reserva|default:fecha_inicio }}" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="fin_reserva" class="rs-label">Término</label>
+                        <input type="datetime-local" id="fin_reserva" name="fin_reserva" class="form-control" value="{{ datos.fin_reserva|default:fecha_termino }}" required>
+                    </div>
+                </div>
+                <div class="form-text mt-2" id="rsDuracion" aria-live="polite"></div>
+            </div>
+
+            <div class="rs-seccion">
+                <h3>Detalles</h3>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="cantidad_personas" class="rs-label">Personas que asistirán</label>
+                        <input type="number" id="cantidad_personas" name="cantidad_personas" class="form-control" min="1" max="1000" value="{{ cantidad_personas_edicion }}" required>
+                        <div class="form-text" id="rsAyudaCapacidad"></div>
+                    </div>
+                    <div class="col-12">
+                        <label for="notas" class="rs-label">Notas <span class="rs-opcional">(opcional)</span></label>
+                        <textarea id="notas" name="notas" rows="3" maxlength="1000" class="form-control">{{ notas_edicion }}</textarea>
+                    </div>
+                </div>
+            </div>
+
+            <div class="rs-acciones-form">
+                <a class="rs-btn" href="{% url 'reservaciones_lista' %}">Cancelar</a>
+                <button class="button" type="submit">Guardar cambios</button>
+            </div>
+        </form>
+    </section>
+
+    <aside class="rs-card rs-actual">
+        <h2 class="mb-3" style="font-size:16px;">Reserva actual</h2>
+        <dl>
+            <dt>Área</dt><dd>{{ reservacion.area_comun.nombre }}</dd>
+            <dt>Día</dt><dd>{{ reservacion.fecha_reserva|date:"l j \d\e F" }}</dd>
+            <dt>Horario</dt><dd>{{ reservacion.fecha_reserva|date:"H:i" }} a {{ reservacion.fin_reserva|date:"H:i" }}</dd>
+            <dt>Unidad</dt><dd>{{ reservacion.unidad.edificio.nombre }} · {{ reservacion.unidad.numero_unidad }}</dd>
+            <dt>Estado</dt><dd><span class="rs-pill {{ reservacion.estado }}">{{ reservacion.get_estado_display }}</span></dd>
+        </dl>
+        <p class="mt-3 mb-0" style="font-size:13px;color:#64748b;">¿No sabes si el nuevo horario está libre? Revisa la <a href="{% url 'reservacion_crear' %}?area={{ reservacion.area_comun_id }}">agenda del área</a>.</p>
+    </aside>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var area = document.getElementById("area_comun");
+    var inicio = document.getElementById("fecha_reserva");
+    var fin = document.getElementById("fin_reserva");
+    var personas = document.getElementById("cantidad_personas");
+    var ayudaArea = document.getElementById("rsAyudaArea");
+    var ayudaCapacidad = document.getElementById("rsAyudaCapacidad");
+    var duracion = document.getElementById("rsDuracion");
+
+    function opcion() { return area.options[area.selectedIndex]; }
+
+    // Condiciones del área elegida
+    function actualizarArea() {
+        var o = opcion(); if (!o) return;
+        var capacidad = Number(o.dataset.capacidad || 0), maxima = Number(o.dataset.duracion || 0);
+        personas.max = capacidad > 0 ? String(capacidad) : "1000";
+        ayudaCapacidad.textContent = capacidad > 0 ? "Hasta " + capacidad + " personas en esta área." : "El área no tiene capacidad máxima configurada.";
+        ayudaArea.textContent = maxima > 0 ? "Se puede reservar hasta " + maxima + " hora" + (maxima === 1 ? "" : "s") + " seguidas." : "";
+        actualizarDuracion();
+    }
+
+    // Duración calculada y avisos antes de enviar
+    function actualizarDuracion() {
+        duracion.className = "form-text mt-2";
+        if (!inicio.value || !fin.value) { duracion.textContent = ""; return; }
+        var minutos = (new Date(fin.value) - new Date(inicio.value)) / 60000;
+        var maxima = Number(opcion().dataset.duracion || 0) * 60;
+        if (minutos <= 0) {
+            duracion.textContent = "El término debe ser posterior al inicio.";
+            duracion.classList.add("text-danger");
+            return;
+        }
+        var h = Math.floor(minutos / 60), m = Math.round(minutos % 60);
+        duracion.textContent = "Duración: " + (h ? h + " h" : "") + (h && m ? " " : "") + (m ? m + " min" : "");
+        if (maxima && minutos > maxima) {
+            duracion.textContent += " — supera el máximo del área.";
+            duracion.classList.add("text-danger");
+        }
+    }
+
+    area.addEventListener("change", actualizarArea);
+    inicio.addEventListener("change", function () {
+        // Al mover el inicio se conserva la duración que tenía la reserva
+        if (inicio.dataset.antes && fin.value) {
+            var dur = new Date(fin.value) - new Date(inicio.dataset.antes);
+            if (dur > 0) {
+                var nuevo = new Date(new Date(inicio.value).getTime() + dur);
+                var p = function (n) { return String(n).padStart(2, "0"); };
+                fin.value = nuevo.getFullYear() + "-" + p(nuevo.getMonth() + 1) + "-" + p(nuevo.getDate()) + "T" + p(nuevo.getHours()) + ":" + p(nuevo.getMinutes());
+            }
+        }
+        inicio.dataset.antes = inicio.value;
+        actualizarDuracion();
+    });
+    inicio.dataset.antes = inicio.value;
+    fin.addEventListener("change", actualizarDuracion);
+    actualizarArea();
+    var errores = document.getElementById("rsErrores");
+    if (errores) errores.focus();
+})();
+</script>
 {% endblock %}

@@ -1,22 +1,33 @@
 {% extends "core/base.html" %}
-{% block title %}Editar mantenimiento | Mantenimientos{% endblock %}
-{% block page_title %}Editar mantenimiento{% endblock %}
+{% block title %}Editar mantención | Mantenciones{% endblock %}
+{% block page_title %}Mantenciones{% endblock %}
+{% block extra_css %}{% include "mantenimientos/_estilos.html" %}{% endblock %}
+
 {% block content %}
-<section class="card-custom">
-    <h2 class="h4">{{ registro.elemento.nombre }}</h2>
-    <p class="text-secondary">Puedes corregir el registro mientras no esté completado.</p>
-    {% if errores %}<div class="alert alert-danger">{% for error in errores %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
-    <form method="post" class="row g-3">{% csrf_token %}
-        <div class="col-md-4"><label class="form-label" for="fecha">Fecha</label><input class="form-control" id="fecha" name="fecha" type="date" value="{{ datos.fecha|default:'' }}" required></div>
-        <div class="col-md-4"><label class="form-label" for="area_comun">Área común afectada (opcional)</label><select class="form-select" id="area_comun" name="area_comun"><option value="">No bloquear un área</option>{% for area in areas_comunes %}<option value="{{ area.id }}" {% if datos.area_comun|stringformat:'s' == area.id|stringformat:'s' %}selected{% endif %}>{{ area.nombre }}</option>{% endfor %}</select><div class="form-text">Se cerrará para reservas en la fecha de este servicio.</div></div>
-        <div class="col-md-4"><label class="form-label" for="tipo_mantenimiento">Tipo de mantenimiento</label><select class="form-select" id="tipo_mantenimiento" name="tipo_mantenimiento" required><option value="">Selecciona un tipo</option>{% for valor, etiqueta in tipos_mantenimiento %}<option value="{{ valor }}" {% if datos.tipo_mantenimiento == valor %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}</select></div>
-        <div class="col-md-4"><label class="form-label" for="estado">Estado</label><select class="form-select" id="estado" name="estado">{% for valor, etiqueta in estados %}<option value="{{ valor }}" {% if datos.estado == valor %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}</select></div>
-        <div class="col-md-4"><label class="form-label" for="proximo_mantenimiento">Próximo mantenimiento</label><input class="form-control" id="proximo_mantenimiento" name="proximo_mantenimiento" type="date" value="{{ datos.proximo_mantenimiento|default:'' }}"></div>
-        <div class="col-md-6"><label class="form-label" for="empresa">Empresa</label><input class="form-control" id="empresa" name="empresa" maxlength="150" value="{{ datos.empresa|default:'' }}"></div>
-        <div class="col-md-6"><label class="form-label" for="telefono_empresa">Teléfono</label><input class="form-control" id="telefono_empresa" name="telefono_empresa" maxlength="40" value="{{ datos.telefono_empresa|default:'' }}"></div>
-        <div class="col-12"><label class="form-label" for="descripcion">Mantenimiento previsto o trabajo realizado</label><textarea class="form-control" id="descripcion" name="descripcion" required>{{ datos.descripcion|default:'' }}</textarea></div>
-        <div class="col-12"><label class="form-label" for="detalle_cierre">Detalle del trabajo al completar</label><textarea class="form-control" id="detalle_cierre" name="detalle_cierre">{{ datos.detalle_cierre|default:'' }}</textarea></div>
-        <div class="col-12 d-flex gap-2"><button class="button" type="submit">Guardar cambios</button><a class="button button-secondary" href="{% url 'mantenimientos:detalle' registro.elemento_id %}">Cancelar</a></div>
+<div class="mt-head">
+    <div>
+        <a class="mt-volver" href="{% url 'mantenimientos:detalle' registro.elemento_id %}">‹ {{ registro.elemento.nombre }}</a>
+        <h1>Editar mantención del {{ registro.fecha|date:"d/m/Y" }}</h1>
+        <p>Puedes corregirla o marcarla como completada. Una vez completada queda en el historial y ya no se puede editar.</p>
+    </div>
+</div>
+
+<section class="mt-card">
+    {% if errores %}
+    <div class="alert alert-danger mt-errores" role="alert" tabindex="-1" id="mtErrores">
+        <strong class="d-block mb-1">No se guardaron los cambios. Revisa lo siguiente:</strong>
+        <ul class="mb-0 ps-3">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <form method="post" class="mt-form">
+        {% csrf_token %}
+        {% include "mantenimientos/_campos_registro.html" with con_documentos=False %}
+        <div class="mt-acciones">
+            <a class="button button-secondary" href="{% url 'mantenimientos:detalle' registro.elemento_id %}">Cancelar</a>
+            <button class="button" type="submit">Guardar cambios</button>
+        </div>
     </form>
 </section>
 {% endblock %}
+
+{% block extra_js %}<script>document.getElementById("mtErrores")?.focus();</script>{% endblock %}

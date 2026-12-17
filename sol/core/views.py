@@ -31,7 +31,7 @@ from tickets.models import Ticket
 from notis.models import Notification
 from anuncios.models import AnuncioOficial, AnuncioResidente
 from gastos_comunes.models import Periodo, Liquidacion, PagoRegistrado
-from gastos_comunes.services import saldos_acumulados, resumen_mora
+from gastos_comunes.services import esta_en_mora, saldos_acumulados, resumen_mora
 from visitas.models import Visita
 from mantenimientos.models import ElementoMantenimiento, RegistroMantenimiento
 from .paginacion import paginar
@@ -619,10 +619,9 @@ def inicio(request):
                 for liquidacion in liquidaciones_periodo.only("unidad_id", "saldo_anterior"):
                     saldo_unidad = saldos.get(liquidacion.unidad_id, 0)
                     mora = mora_unidades.get(liquidacion.unidad_id, {})
-                    principal_vencido = mora.get("principal_vencido", Decimal("0"))
-                    interes_devengado = mora.get("interes_devengado", Decimal("0"))
-                    if saldo_unidad > 0 and (principal_vencido > 0 or interes_devengado > 0):
-                        morosidad_monto += principal_vencido + interes_devengado
+                    if esta_en_mora(saldo_unidad, mora):
+                        # Morosidad: capital vencido más el interés de mora aún no cobrado
+                        morosidad_monto += mora.get("principal_vencido", Decimal("0")) + mora.get("interes_por_facturar", Decimal("0"))
                         morosidad_unidades += 1
 
             reservas_condominio = Reservacion.objects.filter(
@@ -746,7 +745,7 @@ def superadmin_administrador_detalle(request, usuario_id):
     unidades_detalle = Unidad.objects.select_related(
         "dueno", "arrendatario"
     ).order_by("piso", "posicion")
-    edificios_detalle = Edificio.objects.order_by("numero").prefetch_related(
+    edificios_detalle = Edificio.objects.order_by("-activo", "numero").prefetch_related(
         Prefetch("unidades", queryset=unidades_detalle, to_attr="unidades_detalle")
     )
     areas_detalle = AreaComun.objects.select_related("costo").prefetch_related("horarios")
@@ -2097,6 +2096,9 @@ def edificios_lista(request, condominio_id):
         "usuario_actual": usuario_actual,
         "condominio": condominio,
         "edificios": edificios,
+        # Los inactivos se muestran aparte, al final, para no mezclarlos con los que están en uso
+        "edificios_activos": [edificio for edificio in edificios if edificio.activo],
+        "edificios_inactivos": [edificio for edificio in edificios if not edificio.activo],
     })
 
 
@@ -4149,6 +4151,7 @@ def reservaciones_lista(request):
         "area_comun",
         "unidad",
         "unidad__edificio",
+        "unidad__edificio__condominio",
     )
 
     if not es_super:
@@ -4236,6 +4239,8 @@ def reservaciones_lista(request):
             estado__in=[Reservacion.Estado.PENDIENTE, Reservacion.Estado.APROBADO],
         )
 
+    hoy_local = timezone.localdate()
+    total_hoy = reservaciones.filter(fecha_reserva__date=hoy_local).count() if filtro == "proximas" else 0
     orden_reservas = ("fecha_reserva", "id") if filtro == "proximas" else ("-fecha_reserva", "-id")
     paginacion = paginar(request, reservaciones.order_by(*orden_reservas))
     reservaciones = paginacion["page_obj"]
@@ -4251,6 +4256,16 @@ def reservaciones_lista(request):
             and reservacion.tipo_reserva == Reservacion.Tipo.AREA_COMUN
         )
         reservacion.es_mia = reservacion.usuario_id == usuario_actual.id
+        # Datos de presentación: día local para agrupar y duración legible
+        inicio_local = timezone.localtime(reservacion.fecha_reserva)
+        reservacion.dia = inicio_local.date()
+        reservacion.dia_relativo = {0: "Hoy", 1: "Mañana", -1: "Ayer"}.get((reservacion.dia - hoy_local).days, "")
+        reservacion.duracion_texto = ""
+        if reservacion.fin_reserva:
+            minutos = int((reservacion.fin_reserva - reservacion.fecha_reserva).total_seconds() // 60)
+            horas, resto = divmod(minutos, 60)
+            reservacion.duracion_texto = (f"{horas} h" if horas else "") + (f" {resto} min" if resto else "")
+            reservacion.duracion_texto = reservacion.duracion_texto.strip()
 
     return render(
         request,
@@ -4262,6 +4277,8 @@ def reservaciones_lista(request):
             "ahora": ahora,
             "total_proximas": total_proximas,
             "total_historial": total_historial,
+            "total_hoy": total_hoy,
+            "hay_filtros": bool(condominio_filtro or area_filtro or estado_filtro or desde or hasta),
             "puede_gestionar_reservas": puede_gestionar,
             "areas_filtro": areas,
             "condominios_filtro": condominios_filtro,

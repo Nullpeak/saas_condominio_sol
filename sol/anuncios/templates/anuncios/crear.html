@@ -1,47 +1,310 @@
 {% extends "core/base.html" %}
 {% load anuncios_extras %}
 
-{% block title %}{% if editar_anuncio %}Editar borrador{% else %}Nuevo anuncio{% endif %} | Comunidad al Día{% endblock %}
-{% block page_title %}{% if editar_anuncio %}Editar borrador{% else %}Nuevo anuncio{% endif %}{% endblock %}
+{% block title %}{% if editar_anuncio %}Editar borrador{% elif es_residente %}Publicar anuncio{% else %}Nuevo anuncio oficial{% endif %} | Comunidad al Día{% endblock %}
+{% block page_title %}Anuncios{% endblock %}
+{% block extra_css %}{% include "anuncios/_estilos.html" %}
+<style>
+.an-form{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;align-items:start}
+.an-previa{position:sticky;top:84px}
+@media (max-width:1199.98px){.an-form{grid-template-columns:minmax(0,1fr)}.an-previa{position:static}}
+.an-opciones{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.an-opcion{position:relative;display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:10px;cursor:pointer;background:#fff}
+.an-opcion:hover{border-color:#b7d9cf}
+.an-opcion input{position:absolute;opacity:0;pointer-events:none}
+.an-opcion strong{font-size:14px;color:#0f172a}
+.an-opcion span{font-size:12px;color:#64748b}
+.an-opcion:has(input:checked){border-color:var(--cad-green);box-shadow:0 0 0 1px var(--cad-green) inset;background:#f3faf7}
+.an-opcion:has(input:focus-visible){outline:2px solid var(--cad-green);outline-offset:2px}
+.an-destino{margin-top:14px;padding:14px;border:1px solid #eef1f4;border-radius:10px;background:#fafbfc}
+.an-destino[hidden]{display:none}
+.an-destino-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.an-destino-head .cuenta{font-size:13px;color:#64748b}
+.an-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.an-check{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;font-size:14px;cursor:pointer}
+.an-check:has(input:checked){border-color:var(--cad-green);background:#f3faf7}
+.an-check input{accent-color:var(--cad-green);width:16px;height:16px}
+.an-unidades{max-height:280px;overflow:auto;padding-right:4px}
+.an-edificio-grupo{margin-bottom:10px}
+.an-edificio-grupo h4{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+.an-edificio-grupo h4 button{padding:0;border:0;background:none;color:var(--cad-green);font-size:12px;font-weight:600;text-transform:none;letter-spacing:0}
+.an-contador{float:right;font-size:12px;color:#94a3b8;font-weight:500}
+.an-contador.limite{color:#b45309}
+.an-zona{display:flex;align-items:center;gap:14px;padding:16px;border:1.5px dashed #cbd5e1;border-radius:10px;background:#fafbfc;cursor:pointer;transition:border-color .15s,background .15s}
+.an-zona:hover,.an-zona.encima{border-color:var(--cad-green);background:#f3faf7}
+.an-zona .icono{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#e8f5f1;color:var(--cad-green);flex:0 0 auto}
+.an-zona small{display:block;color:#64748b}
+.an-foto{display:flex;align-items:center;gap:12px;margin-top:10px}
+.an-foto img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb}
+.an-foto[hidden]{display:none}
+.an-acciones{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.an-previa .an-post{margin:0}
+.an-previa .an-cuerpo,.an-previa .an-pie{margin-left:52px}
+.an-previa .vacio{color:#94a3b8}
+.an-previa-titulo{margin:0 0 10px;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+</style>
+{% endblock %}
 
 {% block content %}
-<section class="card-custom">
-    <div class="mb-4"><h2 class="h4 mb-1">{% if es_residente %}Publicar anuncio de residente{% elif editar_anuncio %}Editar borrador{% else %}Crear anuncio oficial{% endif %}</h2><p class="text-muted mb-0">{% if es_residente %}Un Gestor o Administrador deberá aprobarlo antes de publicarlo.{% else %}El anuncio se publicará para el público que selecciones.{% endif %}</p></div>
-    {% if errores %}<div class="alert alert-danger">{% for error in errores %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
-    <form method="post" enctype="multipart/form-data" class="row g-3">
-        {% csrf_token %}<input type="hidden" name="tipo" value="{{ tipo }}">
-        {% if not es_residente and condominios|length > 1 or perfil.rol == 'Super Administrador' and not es_residente %}<div class="col-md-6"><label class="form-label" for="condominio">Condominio</label><select class="form-select" id="condominio" name="condominio" required><option value="">Selecciona</option>{% for condominio in condominios %}<option value="{{ condominio.id }}" {% if datos.condominio == condominio.id|stringformat:'s' %}selected{% endif %}>{{ condominio.nombre }}</option>{% endfor %}</select></div>{% endif %}
-        {% if es_residente %}
-            <div class="col-md-6"><label class="form-label">Unidad asociada</label>{% if unidad_anuncio %}<div class="form-control bg-light" aria-readonly="true">{{ unidad_anuncio.edificio.condominio.nombre }} · {{ unidad_anuncio.edificio.nombre }} · {{ unidad_anuncio.numero_unidad }}</div><div class="form-text">La unidad de tu cuenta se asociará automáticamente; solo el personal del condominio podrá verla.</div>{% else %}<div class="form-control bg-light text-muted">Sin unidad asignada</div>{% endif %}</div>
-            <div class="col-md-6"><label class="form-label" for="alcance">Quién podrá verlo</label><select class="form-select" id="alcance" name="alcance" required><option value="edificio" {% if datos.alcance == 'edificio' or not datos.alcance %}selected{% endif %}>Residentes de mi edificio</option><option value="condominio" {% if datos.alcance == 'condominio' %}selected{% endif %}>Todos los residentes del condominio</option></select></div>
-        {% else %}
-            <div class="col-md-6"><label class="form-label" for="alcance">Público</label><select class="form-select" id="alcance" name="alcance" required><option value="todos" {% if datos.alcance == 'todos' %}selected{% endif %}>Todos los residentes</option><option value="edificios" {% if datos.alcance == 'edificios' %}selected{% endif %}>Edificios seleccionados</option><option value="unidades" {% if datos.alcance == 'unidades' %}selected{% endif %}>Unidades seleccionadas</option></select></div>
-            <div class="col-md-6 alcance-edificios"><label class="form-label" for="edificios">Edificios</label><select class="form-select" id="edificios" name="edificios" multiple size="4">{% for edificio in edificios %}<option value="{{ edificio.id }}" {% if edificio.id|stringformat:'s' in datos|getlist:'edificios' %}selected{% endif %}>{{ edificio.condominio.nombre }} · {{ edificio.nombre }}</option>{% endfor %}</select><div class="form-text">Selecciona uno o varios edificios.</div></div>
-            <div class="col-md-6 alcance-unidades"><label class="form-label" for="unidades">Unidades</label><select class="form-select" id="unidades" name="unidades" multiple size="4">{% for unidad in unidades_disponibles %}<option value="{{ unidad.id }}" {% if unidad.id|stringformat:'s' in datos|getlist:'unidades' %}selected{% endif %}>{{ unidad.edificio.condominio.nombre }} · {{ unidad.edificio.nombre }} · {{ unidad.numero_unidad }}</option>{% endfor %}</select><div class="form-text">Puedes seleccionar varias unidades.</div></div>
-        {% endif %}
-        <div class="col-12"><label class="form-label" for="titulo">Título</label><input class="form-control" type="text" id="titulo" name="titulo" maxlength="150" value="{{ datos.titulo|default:'' }}" required></div>
-        <div class="col-12"><label class="form-label" for="descripcion">Descripción</label><textarea class="form-control" id="descripcion" name="descripcion" rows="5" required>{{ datos.descripcion|default:'' }}</textarea></div>
-        <div class="col-12"><label class="form-label" for="imagen">Foto (opcional)</label><input class="form-control" type="file" id="imagen" name="imagen" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"><div class="form-text">Solo imágenes; máximo 10 MB.</div></div>
-        <div class="col-12 d-flex gap-2">{% if es_residente %}<button class="button" type="submit">Enviar a revisión</button>{% else %}<button class="button button-secondary" name="accion" value="borrador" type="submit">Guardar borrador</button><button class="button" name="accion" value="publicar" type="submit">Publicar anuncio</button>{% endif %}<a class="button button-secondary" href="{% url 'anuncios:lista' %}?tipo={{ tipo }}">Cancelar</a></div>
-    </form>
-</section>
+<div class="an-head">
+    <div>
+        <a class="an-volver" href="{% url 'anuncios:lista' %}?tipo={{ tipo }}">‹ Anuncios</a>
+        <h1>{% if es_residente %}Publicar anuncio{% elif editar_anuncio %}Editar borrador{% else %}Nuevo anuncio oficial{% endif %}</h1>
+        <p>{% if es_residente %}Un Gestor o Administrador lo revisará antes de que lo vean tus vecinos.{% else %}Elige quién lo verá; al publicarlo se notifica a esos residentes.{% endif %}</p>
+    </div>
+</div>
+
+{% if errores %}
+<div class="alert alert-danger" role="alert" tabindex="-1" id="anErrores">
+    <strong class="d-block mb-1">No se pudo guardar el anuncio.</strong>
+    <ul class="mb-0 ps-3">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="an-form" id="anForm">
+    {% csrf_token %}<input type="hidden" name="tipo" value="{{ tipo }}">
+    <div>
+        <!-- ============================== PÚBLICO ============================== -->
+        <section class="an-card">
+            <h2>¿Quién lo verá?</h2>
+            <p class="an-desc">{% if es_residente %}Puedes compartirlo solo con tu edificio o con todo el condominio.{% else %}Puedes avisar a todo el condominio o solo a algunos edificios o unidades.{% endif %}</p>
+
+            {% if not es_residente and condominios|length > 1 or perfil.rol == 'Super Administrador' and not es_residente %}
+            <div class="mb-3" style="max-width:420px;">
+                <label class="an-label" for="condominio">Condominio</label>
+                <select class="form-select" id="condominio" name="condominio" required>
+                    <option value="">Selecciona</option>
+                    {% for condominio in condominios %}<option value="{{ condominio.id }}" {% if datos.condominio == condominio.id|stringformat:'s' %}selected{% endif %}>{{ condominio.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
+
+            {% if es_residente %}
+                <div class="mb-3">
+                    <span class="an-label">Unidad asociada</span>
+                    {% if unidad_anuncio %}
+                    <div class="form-control bg-light" aria-readonly="true">{{ unidad_anuncio.edificio.condominio.nombre }} · {{ unidad_anuncio.edificio.nombre }} · {{ unidad_anuncio.numero_unidad }}</div>
+                    <div class="form-text">Se asocia automáticamente; solo la administración la ve.</div>
+                    {% else %}
+                    <div class="form-control bg-light text-muted">Sin unidad asignada</div>
+                    {% endif %}
+                </div>
+                <div class="an-opciones" role="radiogroup" aria-label="Quién podrá verlo">
+                    <label class="an-opcion"><input type="radio" name="alcance" value="edificio" required {% if datos.alcance == 'edificio' or not datos.alcance %}checked{% endif %} data-texto="{{ unidad_anuncio.edificio.nombre|default:'Mi edificio' }}"><strong>Mi edificio</strong><span>Solo vecinos de {{ unidad_anuncio.edificio.nombre|default:"tu edificio" }}</span></label>
+                    <label class="an-opcion"><input type="radio" name="alcance" value="condominio" {% if datos.alcance == 'condominio' %}checked{% endif %} data-texto="Todo el condominio"><strong>Todo el condominio</strong><span>Todos los residentes</span></label>
+                </div>
+            {% else %}
+                <div class="an-opciones" role="radiogroup" aria-label="Público">
+                    <label class="an-opcion"><input type="radio" name="alcance" value="todos" required {% if datos.alcance == 'todos' or not datos.alcance %}checked{% endif %}><strong>Todo el condominio</strong><span>Todos los residentes</span></label>
+                    <label class="an-opcion"><input type="radio" name="alcance" value="edificios" {% if datos.alcance == 'edificios' %}checked{% endif %}><strong>Algunos edificios</strong><span>Por ejemplo, un corte de agua</span></label>
+                    <label class="an-opcion"><input type="radio" name="alcance" value="unidades" {% if datos.alcance == 'unidades' %}checked{% endif %}><strong>Algunas unidades</strong><span>Avisos puntuales</span></label>
+                </div>
+
+                <div class="an-destino" id="anEdificios" hidden>
+                    <div class="an-destino-head"><span class="an-label mb-0">Edificios</span><span class="cuenta" data-cuenta="edificios"></span></div>
+                    <div class="an-checks">
+                        {% for edificio in edificios %}
+                        <label class="an-check"><input type="checkbox" name="edificios" value="{{ edificio.id }}" data-nombre="{{ edificio.nombre }}" {% if edificio.id|stringformat:'s' in datos|getlist:'edificios' %}checked{% endif %}>{% if condominios|length > 1 %}{{ edificio.condominio.nombre }} · {% endif %}{{ edificio.nombre }}</label>
+                        {% empty %}<span class="text-secondary">No hay edificios.</span>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="an-destino" id="anUnidades" hidden>
+                    <div class="an-destino-head">
+                        <span class="an-label mb-0">Unidades</span>
+                        <span class="cuenta" data-cuenta="unidades"></span>
+                    </div>
+                    <input type="search" class="form-control mb-2" id="anBuscarUnidad" placeholder="Buscar unidad, por ejemplo 4-43" aria-label="Buscar unidad">
+                    <div class="an-unidades">
+                        {% regroup unidades_disponibles by edificio as por_edificio %}
+                        {% for grupo in por_edificio %}
+                        <div class="an-edificio-grupo">
+                            <h4>{% if condominios|length > 1 %}{{ grupo.grouper.condominio.nombre }} · {% endif %}{{ grupo.grouper.nombre }} <button type="button" data-todas>Marcar todas</button></h4>
+                            <div class="an-checks">
+                                {% for unidad in grupo.list %}
+                                <label class="an-check" data-buscar="{{ unidad.numero_unidad|lower }} {{ grupo.grouper.nombre|lower }}"><input type="checkbox" name="unidades" value="{{ unidad.id }}" {% if unidad.id|stringformat:'s' in datos|getlist:'unidades' %}checked{% endif %}>{{ unidad.numero_unidad }}</label>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% endif %}
+        </section>
+
+        <!-- ============================== CONTENIDO ============================== -->
+        <section class="an-card">
+            <h2>Contenido</h2>
+            <p class="an-desc">{% if es_residente %}Cuenta lo necesario para que tus vecinos sepan cómo contactarte.{% else %}Un título claro y los detalles importantes: fecha, hora y a quién afecta.{% endif %}</p>
+            <div class="mb-3">
+                <label class="an-label" for="titulo">Título <span class="an-contador" id="anContador">0 / 150</span></label>
+                <input class="form-control" type="text" id="titulo" name="titulo" maxlength="150" value="{{ datos.titulo|default:'' }}" required placeholder="{% if es_residente %}Ej.: Vendo bicicleta aro 26{% else %}Ej.: Corte programado de agua{% endif %}">
+            </div>
+            <div>
+                <label class="an-label" for="descripcion">Descripción</label>
+                <textarea class="form-control" id="descripcion" name="descripcion" rows="6" required>{{ datos.descripcion|default:'' }}</textarea>
+            </div>
+        </section>
+
+        <!-- ============================== FOTO ============================== -->
+        <section class="an-card">
+            <h2>Foto <span class="an-opcional" style="font-size:14px;">(opcional)</span></h2>
+            <p class="an-desc">JPG, PNG, GIF, WEBP o BMP, de hasta 10 MB.{% if editar_anuncio.imagen %} Si eliges otra, reemplaza la actual.{% endif %}</p>
+            <label class="an-zona" id="anZona" for="imagen">
+                <span class="icono"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>
+                <span><strong>Elegir foto</strong><small>o arrástrala aquí</small></span>
+            </label>
+            <input class="visually-hidden" type="file" id="imagen" name="imagen" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp">
+            <div class="an-foto" id="anFoto" hidden>
+                <img alt="" id="anFotoMini">
+                <div><div id="anFotoNombre" style="font-size:14px;font-weight:600;"></div><button type="button" class="an-mas" id="anQuitarFoto">Quitar foto</button></div>
+            </div>
+            <div class="form-text text-danger" id="anFotoError" role="alert"></div>
+        </section>
+
+        <div class="an-acciones">
+            <a class="an-btn" style="min-height:42px;" href="{% url 'anuncios:lista' %}?tipo={{ tipo }}">Cancelar</a>
+            {% if es_residente %}
+                <button class="button" type="submit">Enviar a revisión</button>
+            {% else %}
+                <button class="button button-secondary" name="accion" value="borrador" type="submit">Guardar borrador</button>
+                <button class="button" name="accion" value="publicar" type="submit">Publicar anuncio</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ============================== VISTA PREVIA ============================== -->
+    <aside class="an-previa" aria-label="Vista previa">
+        <p class="an-previa-titulo">Así lo verán</p>
+        <article class="an-post {% if not es_residente %}oficial{% endif %}">
+            <div class="an-post-head">
+                <div class="an-avatar" aria-hidden="true">{% if es_residente %}{{ perfil.nombre|slice:":1" }}{{ perfil.apellido|slice:":1" }}{% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>{% endif %}</div>
+                <div>
+                    <h3 class="an-titulo" id="anPrevTitulo"></h3>
+                    <div class="an-meta">{% if es_residente %}{{ perfil.nombre }} {{ perfil.apellido }}{% else %}Administración · {{ perfil.nombre }} {{ perfil.apellido }}{% endif %}<span class="sep">·</span><span id="anPrevAlcance"></span></div>
+                </div>
+            </div>
+            <div class="an-cuerpo">
+                <p class="an-texto" id="anPrevTexto"></p>
+                <span class="an-imagen" id="anPrevImagen" {% if not editar_anuncio.imagen %}hidden{% endif %}><img alt="" id="anPrevImg" {% if editar_anuncio.imagen %}src="{% url 'anuncios:imagen' 'oficial' editar_anuncio.id %}"{% endif %}></span>
+            </div>
+        </article>
+    </aside>
+</form>
 {% endblock %}
 
 {% block extra_js %}
-{% if not es_residente %}
 <script>
-    (() => {
-        const alcance = document.getElementById("alcance");
-        const edificios = document.querySelector(".alcance-edificios");
-        const unidades = document.querySelector(".alcance-unidades");
-        if (!alcance || !edificios || !unidades) return;
-        const actualizar = () => {
-            edificios.hidden = alcance.value !== "edificios";
-            unidades.hidden = alcance.value !== "unidades";
-        };
-        alcance.addEventListener("change", actualizar);
-        actualizar();
-    })();
+(function () {
+    var form = document.getElementById("anForm");
+    var titulo = document.getElementById("titulo");
+    var texto = document.getElementById("descripcion");
+    var contador = document.getElementById("anContador");
+    var prevTitulo = document.getElementById("anPrevTitulo");
+    var prevTexto = document.getElementById("anPrevTexto");
+    var prevAlcance = document.getElementById("anPrevAlcance");
+    var bloqueEdificios = document.getElementById("anEdificios");
+    var bloqueUnidades = document.getElementById("anUnidades");
+
+    function marcados(nombre) { return form.querySelectorAll('input[name="' + nombre + '"]:checked'); }
+    function alcanceActual() { var r = form.querySelector('input[name="alcance"]:checked'); return r ? r.value : ""; }
+
+    // Vista previa y contador
+    function actualizarTexto() {
+        contador.textContent = titulo.value.length + " / 150";
+        contador.classList.toggle("limite", titulo.value.length > 130);
+        prevTitulo.textContent = titulo.value.trim() || "Título del anuncio";
+        prevTitulo.classList.toggle("vacio", !titulo.value.trim());
+        prevTexto.textContent = texto.value.trim() || "Aquí aparecerá la descripción.";
+        prevTexto.classList.toggle("vacio", !texto.value.trim());
+    }
+    function actualizarAlcance() {
+        var alcance = alcanceActual();
+        if (bloqueEdificios) bloqueEdificios.hidden = alcance !== "edificios";
+        if (bloqueUnidades) bloqueUnidades.hidden = alcance !== "unidades";
+        var edificios = marcados("edificios"), unidades = marcados("unidades");
+        var cuentaE = form.querySelector('[data-cuenta="edificios"]'), cuentaU = form.querySelector('[data-cuenta="unidades"]');
+        if (cuentaE) cuentaE.textContent = edificios.length + " seleccionado" + (edificios.length === 1 ? "" : "s");
+        if (cuentaU) cuentaU.textContent = unidades.length + " seleccionada" + (unidades.length === 1 ? "" : "s");
+        var etiqueta = "Todo el condominio";
+        if (alcance === "edificios") {
+            etiqueta = edificios.length ? Array.prototype.map.call(edificios, function (c) { return c.dataset.nombre; }).join(", ") : "Elige edificios";
+        } else if (alcance === "unidades") {
+            etiqueta = unidades.length ? unidades.length + " unidad" + (unidades.length === 1 ? "" : "es") : "Elige unidades";
+        } else if (alcance === "edificio") {
+            etiqueta = form.querySelector('input[name="alcance"]:checked').dataset.texto;
+        }
+        prevAlcance.textContent = etiqueta;
+    }
+    titulo.addEventListener("input", actualizarTexto);
+    texto.addEventListener("input", actualizarTexto);
+    form.addEventListener("change", actualizarAlcance);
+
+    // Buscar y marcar unidades
+    var buscar = document.getElementById("anBuscarUnidad");
+    if (buscar) {
+        buscar.addEventListener("input", function () {
+            var q = buscar.value.trim().toLowerCase();
+            form.querySelectorAll(".an-unidades .an-check").forEach(function (fila) {
+                fila.hidden = q && fila.dataset.buscar.indexOf(q) === -1;
+                fila.style.display = fila.hidden ? "none" : "";
+            });
+            form.querySelectorAll(".an-edificio-grupo").forEach(function (g) {
+                g.style.display = g.querySelector('.an-check:not([hidden])') ? "" : "none";
+            });
+        });
+        buscar.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+    }
+    form.querySelectorAll("[data-todas]").forEach(function (boton) {
+        boton.addEventListener("click", function () {
+            var casillas = boton.closest(".an-edificio-grupo").querySelectorAll('input[type="checkbox"]');
+            var todas = Array.prototype.every.call(casillas, function (c) { return c.checked; });
+            casillas.forEach(function (c) { c.checked = !todas; });
+            boton.textContent = todas ? "Marcar todas" : "Desmarcar todas";
+            actualizarAlcance();
+        });
+    });
+
+    // Foto: vista previa, arrastrar y límite de 10 MB
+    var input = document.getElementById("imagen");
+    var zona = document.getElementById("anZona");
+    var foto = document.getElementById("anFoto");
+    var error = document.getElementById("anFotoError");
+    var prevImagen = document.getElementById("anPrevImagen");
+    var prevImg = document.getElementById("anPrevImg");
+    var srcOriginal = prevImg.getAttribute("src");
+    function mostrarFoto() {
+        error.textContent = "";
+        var archivo = input.files[0];
+        if (!archivo) {
+            foto.hidden = true;
+            prevImagen.hidden = !srcOriginal;
+            if (srcOriginal) prevImg.src = srcOriginal;
+            return;
+        }
+        if (!/^image\//.test(archivo.type)) { error.textContent = "«" + archivo.name + "» no es una imagen."; input.value = ""; return mostrarFoto(); }
+        if (archivo.size > 10 * 1024 * 1024) { error.textContent = "«" + archivo.name + "» pesa más de 10 MB."; input.value = ""; return mostrarFoto(); }
+        var url = URL.createObjectURL(archivo);
+        document.getElementById("anFotoMini").src = url;
+        document.getElementById("anFotoNombre").textContent = archivo.name;
+        prevImg.src = url;
+        foto.hidden = false;
+        prevImagen.hidden = false;
+    }
+    input.addEventListener("change", mostrarFoto);
+    document.getElementById("anQuitarFoto").addEventListener("click", function () { input.value = ""; mostrarFoto(); });
+    ["dragenter", "dragover"].forEach(function (ev) { zona.addEventListener(ev, function (e) { e.preventDefault(); zona.classList.add("encima"); }); });
+    ["dragleave", "drop"].forEach(function (ev) { zona.addEventListener(ev, function (e) { e.preventDefault(); zona.classList.remove("encima"); }); });
+    zona.addEventListener("drop", function (e) {
+        if (!e.dataTransfer.files.length) return;
+        var dt = new DataTransfer(); dt.items.add(e.dataTransfer.files[0]); input.files = dt.files; mostrarFoto();
+    });
+
+    actualizarTexto();
+    actualizarAlcance();
+    var errores = document.getElementById("anErrores");
+    if (errores) errores.focus();
+})();
 </script>
-{% endif %}
 {% endblock %}

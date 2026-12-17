@@ -1,0 +1,155 @@
+{% comment %}
+Campos de un registro de mantenimiento (los usan "Registrar mantenimiento" en la ficha y
+"Editar mantenimiento"). Parámetros: datos, estados, tipos_mantenimiento, areas_comunes,
+fecha_min, fecha_max, max_texto y, para subir archivos, con_documentos + tipos_documento.
+{% endcomment %}
+<p class="mt-subtitulo">El servicio</p>
+<div class="row g-3">
+    <div class="col-md-6 mt-campo">
+        <span class="mt-label" id="lblTipo">Tipo</span>
+        <div class="mt-opciones" role="radiogroup" aria-labelledby="lblTipo">
+            {% for valor, etiqueta in tipos_mantenimiento %}
+            <label class="mt-opcion"><input type="radio" name="tipo_mantenimiento" value="{{ valor }}" {% if datos.tipo_mantenimiento == valor %}checked{% endif %} required><span>{{ etiqueta }}</span></label>
+            {% endfor %}
+        </div>
+        <div class="form-text">Preventivo: revisión programada. Correctivo: reparación de una falla.</div>
+    </div>
+    <div class="col-md-6 mt-campo">
+        <span class="mt-label" id="lblEstado">Estado</span>
+        <div class="mt-opciones" role="radiogroup" aria-labelledby="lblEstado">
+            {% for valor, etiqueta in estados %}
+            <label class="mt-opcion"><input type="radio" name="estado" value="{{ valor }}" {% if datos.estado == valor or not datos.estado and valor == "programado" %}checked{% endif %}><span>{{ etiqueta }}</span></label>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="col-md-6 mt-campo">
+        <label for="fecha">Fecha del servicio o visita</label>
+        <input class="form-control" type="date" id="fecha" name="fecha" min="{{ fecha_min }}" max="{{ fecha_max }}" value="{{ datos.fecha|default:'' }}" required>
+    </div>
+    <div class="col-md-6 mt-campo">
+        <label for="area_comun">Área común afectada <span class="opcional">(opcional)</span></label>
+        <select class="form-select" id="area_comun" name="area_comun">
+            <option value="">No cerrar ninguna área</option>
+            {% for area in areas_comunes %}<option value="{{ area.id }}" {% if datos.area_comun|stringformat:'s' == area.id|stringformat:'s' %}selected{% endif %}>{{ area.nombre }}</option>{% endfor %}
+        </select>
+        <div class="mt-aviso-area" id="mtAvisoArea">Mientras esté programada o en curso, el área quedará <strong>cerrada para reservas</strong> ese día y se cancelarán las reservas existentes, con aviso a los residentes.</div>
+    </div>
+</div>
+
+<p class="mt-subtitulo">Qué se hizo</p>
+<div class="row g-3">
+    <div class="col-12 mt-campo">
+        <label for="descripcion">Mantenimiento previsto o trabajo solicitado</label>
+        <textarea class="form-control" id="descripcion" name="descripcion" maxlength="{{ max_texto }}" rows="3" required placeholder="Ej.: Revisión semestral de bombas y cambio de filtros">{{ datos.descripcion|default:'' }}</textarea>
+    </div>
+    <div class="col-12 mt-campo" id="mtCierre">
+        <label for="detalle_cierre">Trabajo realizado</label>
+        <textarea class="form-control" id="detalle_cierre" name="detalle_cierre" maxlength="{{ max_texto }}" rows="3" placeholder="Ej.: Se reemplazó el presostato de la bomba 2; equipo operativo">{{ datos.detalle_cierre|default:'' }}</textarea>
+        <div class="form-text">Obligatorio al marcarlo como completado: queda como constancia en el historial.</div>
+    </div>
+</div>
+
+<p class="mt-subtitulo">Proveedor y próxima mantención</p>
+<div class="row g-3">
+    <div class="col-md-4 mt-campo">
+        <label for="empresa">Empresa <span class="opcional">(opcional)</span></label>
+        <input class="form-control" id="empresa" name="empresa" maxlength="150" value="{{ datos.empresa|default:'' }}" placeholder="Ej.: Hidrotec SpA">
+    </div>
+    <div class="col-md-4 mt-campo">
+        <label for="telefono_empresa">Teléfono <span class="opcional">(opcional)</span></label>
+        <input class="form-control" id="telefono_empresa" name="telefono_empresa" maxlength="40" inputmode="tel" value="{{ datos.telefono_empresa|default:'' }}" placeholder="+56 9 1234 5678">
+    </div>
+    <div class="col-md-4 mt-campo">
+        <label for="proximo_mantenimiento">Próxima mantención <span class="opcional">(opcional)</span></label>
+        <input class="form-control" type="date" id="proximo_mantenimiento" name="proximo_mantenimiento" min="{{ fecha_min }}" max="{{ fecha_max }}" value="{{ datos.proximo_mantenimiento|default:'' }}">
+        <div class="mt-atajos" aria-label="Calcular desde la fecha del servicio">
+            <button type="button" data-meses="1">+1 mes</button><button type="button" data-meses="3">+3 meses</button><button type="button" data-meses="6">+6 meses</button><button type="button" data-meses="12">+1 año</button>
+        </div>
+    </div>
+</div>
+
+{% if con_documentos %}
+<p class="mt-subtitulo">Documentos <span class="opcional" style="text-transform:none;letter-spacing:0;font-weight:400;">(opcional)</span></p>
+<div class="row g-3">
+    <div class="col-12 mt-campo">
+        <div class="mt-zona" id="mtZona">
+            <input type="file" id="documentos" name="documentos" accept=".pdf,.jpg,.jpeg,.png,.webp" multiple>
+            <label for="documentos" class="button button-secondary mb-0">Elegir archivos</label>
+            <span class="text-secondary" style="font-size:13px;">o arrástralos aquí · PDF o imágenes, hasta 10 archivos de 25 MB</span>
+        </div>
+        <ul class="mt-archivos" id="mtArchivos" aria-live="polite"></ul>
+    </div>
+    <div class="col-md-4 mt-campo">
+        <label for="tipo_documento">Tipo de documento</label>
+        <select class="form-select" id="tipo_documento" name="tipo_documento">{% for valor, etiqueta in tipos_documento %}<option value="{{ valor }}" {% if datos.tipo_documento == valor %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}</select>
+    </div>
+    <div class="col-md-8 mt-campo">
+        <label for="nombre_documento">Nombre para los archivos <span class="opcional">(opcional)</span></label>
+        <input class="form-control" id="nombre_documento" name="nombre_documento" maxlength="150" value="{{ datos.nombre_documento|default:'' }}" placeholder="Ej.: Certificado de inspección anual">
+    </div>
+</div>
+{% endif %}
+
+<script>
+(function () {
+    var form = document.getElementById("fecha").form;
+    // Trabajo realizado: visible y obligatorio solo al completar
+    var cierre = document.getElementById("mtCierre"), detalle = document.getElementById("detalle_cierre");
+    function actualizarEstado() {
+        var marcado = form.querySelector('input[name="estado"]:checked');
+        var completado = marcado && marcado.value === "completado";
+        cierre.hidden = !completado && !detalle.value.trim();
+        detalle.required = completado;
+        actualizarArea();
+    }
+    // Aviso de cierre del área común (solo programado o en curso)
+    var area = document.getElementById("area_comun"), aviso = document.getElementById("mtAvisoArea");
+    function actualizarArea() {
+        var marcado = form.querySelector('input[name="estado"]:checked');
+        aviso.classList.toggle("visible", !!area.value && marcado && marcado.value !== "completado");
+    }
+    form.querySelectorAll('input[name="estado"]').forEach(function (r) { r.addEventListener("change", actualizarEstado); });
+    area.addEventListener("change", actualizarArea);
+    actualizarEstado();
+
+    // Atajos de próxima mantención, contados desde la fecha del servicio (o desde hoy)
+    var fecha = document.getElementById("fecha"), proxima = document.getElementById("proximo_mantenimiento");
+    form.querySelectorAll(".mt-atajos button").forEach(function (b) {
+        b.addEventListener("click", function () {
+            var base = fecha.value ? new Date(fecha.value + "T12:00:00") : new Date();
+            var dia = base.getDate();
+            base.setMonth(base.getMonth() + parseInt(b.dataset.meses, 10));
+            if (base.getDate() !== dia) base.setDate(0);  // 31/01 + 1 mes -> 28/02
+            proxima.value = base.toISOString().slice(0, 10);
+            proxima.dispatchEvent(new Event("change"));
+        });
+    });
+
+    // Documentos: lista de archivos elegidos y revisión básica antes de enviar
+    var entrada = document.getElementById("documentos");
+    if (!entrada) return;
+    var zona = document.getElementById("mtZona"), lista = document.getElementById("mtArchivos");
+    var PERMITIDAS = [".pdf", ".jpg", ".jpeg", ".png", ".webp"], MAX = 25 * 1024 * 1024;
+    function tamano(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+    function mostrar() {
+        lista.innerHTML = "";
+        var problemas = 0;
+        Array.prototype.forEach.call(entrada.files, function (f, i) {
+            var ext = (f.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
+            var malo = PERMITIDAS.indexOf(ext) === -1 ? "formato no permitido" : f.size > MAX ? "pesa más de 25 MB" : i >= 10 ? "máximo 10 archivos" : "";
+            if (malo) problemas++;
+            var li = document.createElement("li");
+            if (malo) li.className = "malo";
+            li.innerHTML = "<span></span><span></span>";
+            li.firstChild.textContent = f.name;
+            li.lastChild.textContent = malo || tamano(f.size);
+            lista.appendChild(li);
+        });
+        entrada.setCustomValidity(problemas ? "Revisa los archivos marcados en rojo." : "");
+    }
+    entrada.addEventListener("change", mostrar);
+    ["dragenter", "dragover"].forEach(function (ev) { zona.addEventListener(ev, function (e) { e.preventDefault(); zona.classList.add("arrastrando"); }); });
+    ["dragleave", "drop"].forEach(function (ev) { zona.addEventListener(ev, function (e) { e.preventDefault(); zona.classList.remove("arrastrando"); }); });
+    zona.addEventListener("drop", function (e) { if (e.dataTransfer.files.length) { entrada.files = e.dataTransfer.files; mostrar(); } });
+})();
+</script>

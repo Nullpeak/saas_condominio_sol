@@ -168,7 +168,9 @@ def movimientos_cartola(unidad, hasta_periodo=None):
         cargo["saldo_evento"] = cargo["saldo_pendiente"].quantize(
             Decimal("1"), rounding=ROUND_HALF_UP
         )
-        if cargo["saldo_pendiente"] <= 0:
+        # Los pesos chilenos no tienen centavos: un resto menor a $0,50 (de cálculos con
+        # decimales en la liquidación) se muestra como $0 y no debe dejar el cargo "pendiente".
+        if cargo["saldo_pendiente"].quantize(Decimal("1"), rounding=ROUND_HALF_UP) <= 0:
             cargo["estado"] = "pagado"
             cargo["estado_texto"] = "Pagado"
         elif cargo["monto_pagado"] > 0:
@@ -317,6 +319,22 @@ def resumen_mora(condominio, hasta_fecha=None):
             "interes_por_facturar": dinero(max(interes_devengado - ya_facturado, Decimal("0"))),
         }
     return resultados
+
+
+def esta_en_mora(saldo, mora):
+    """Una unidad está vencida si hoy debe algo cuyo plazo ya pasó.
+
+    Cuenta el capital vencido sin pagar y el interés de mora que todavía no se ha
+    cobrado. No basta con ``interes_devengado``: es el interés histórico total y
+    sigue siendo mayor que cero aunque la unidad ya lo haya pagado, lo que marcaba
+    como vencido cualquier cobro nuevo (aún dentro de plazo) de una unidad que
+    alguna vez se atrasó.
+    """
+    mora = mora or {}
+    return saldo > 0 and (
+        mora.get("principal_vencido", Decimal("0")) > 0
+        or mora.get("interes_por_facturar", Decimal("0")) > 0
+    )
 
 
 @transaction.atomic

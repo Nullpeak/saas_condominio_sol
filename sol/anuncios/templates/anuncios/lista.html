@@ -3,86 +3,162 @@
 
 {% block title %}Anuncios | Comunidad al Día{% endblock %}
 {% block page_title %}Anuncios{% endblock %}
+{% block extra_css %}{% include "anuncios/_estilos.html" %}{% endblock %}
 
 {% block content %}
-<section class="card-custom">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div>
-            <h2 class="h4 mb-1">Comunicaciones del condominio</h2>
-            <p class="text-muted mb-0">Avisos oficiales y publicaciones compartidas por residentes.</p>
-        </div>
+<div class="an-head">
+    <div>
+        <h1>Anuncios</h1>
+        <p>{% if tipo == 'oficial' %}Avisos oficiales de la administración del condominio.{% else %}Publicaciones de los residentes: ventas, avisos, mascotas perdidas y más.{% endif %}</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
         {% if puede_publicar_oficial %}<a class="button" href="{% url 'anuncios:crear' %}?tipo=oficial">+ Nuevo anuncio oficial</a>{% elif puede_crear_residente %}<a class="button" href="{% url 'anuncios:crear' %}?tipo=residentes">+ Publicar anuncio</a>{% endif %}
     </div>
+</div>
 
-    <nav class="nav nav-pills gap-2 mb-4" aria-label="Tipo de anuncios">
-        <a class="nav-link {% if tipo == 'oficial' %}active{% endif %}" href="{% url 'anuncios:lista' %}?tipo=oficial">Anuncios oficiales</a>
-        <a class="nav-link {% if tipo == 'residentes' %}active{% endif %}" href="{% url 'anuncios:lista' %}?tipo=residentes">
-            Anuncios residentes{% if pendientes_revision %}<span class="menu-notice-dot" aria-label="Hay anuncios de residentes nuevos"></span>{% endif %}
-        </a>
-    </nav>
+<nav class="an-tabs" aria-label="Tipo de anuncios">
+    <a href="{% url 'anuncios:lista' %}?tipo=oficial" class="{% if tipo == 'oficial' %}activo{% endif %}" {% if tipo == 'oficial' %}aria-current="page"{% endif %}>Oficiales{% if nuevos_oficiales and tipo != 'oficial' %}<span class="punto" aria-label="Hay anuncios oficiales nuevos"></span>{% endif %}</a>
+    <a href="{% url 'anuncios:lista' %}?tipo=residentes" class="{% if tipo == 'residentes' %}activo{% endif %}" {% if tipo == 'residentes' %}aria-current="page"{% endif %}>
+        De residentes
+        {% if puede_moderar and por_revisar %}<span class="n" title="Por revisar">{{ por_revisar }}</span>{% endif %}{% if pendientes_revision and tipo != 'residentes' %}<span class="punto" aria-label="Hay publicaciones nuevas"></span>{% endif %}
+    </a>
+</nav>
 
-    {% if puede_moderar %}
-        {% if ver_archivados %}
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4"><h3 class="h5 mb-0">Anuncios archivados</h3><a class="btn btn-outline-primary" href="{% url 'anuncios:lista' %}?tipo={{ tipo }}">Volver a anuncios actuales</a></div>
-        {% else %}
-            <div class="mb-4"><a class="btn btn-outline-secondary" href="{% url 'anuncios:lista' %}?tipo={{ tipo }}&estado=archivado">Ver anuncios archivados{% if archivados_count %} ({{ archivados_count }}){% endif %}</a></div>
-        {% endif %}
-    {% endif %}
+{% if puede_moderar %}
+<form method="get" class="an-filtros" id="anFiltros" role="search">
+    <input type="hidden" name="tipo" value="{{ tipo }}">
+    {% if estado_filtro %}<input type="hidden" name="estado" value="{{ estado_filtro }}">{% endif %}
+    <label for="q" class="visually-hidden">Buscar</label>
+    <input class="form-control an-buscar" type="search" id="q" name="q" value="{{ busqueda }}" placeholder="Buscar por título o texto">
+    <label for="desde" class="visually-hidden">Desde</label>
+    <input class="form-control" type="date" id="desde" name="desde" value="{{ desde }}" title="Desde">
+    <span class="sep">a</span>
+    <label for="hasta" class="visually-hidden">Hasta</label>
+    <input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta }}" title="Hasta">
+    <button class="an-btn" type="submit" style="min-height:40px;">Buscar</button>
+    {% if hay_filtros %}<a class="an-btn" style="min-height:40px;border-color:transparent;" href="?tipo={{ tipo }}{% if estado_filtro %}&estado={{ estado_filtro }}{% endif %}">Quitar filtros</a>{% endif %}
+</form>
+<div class="an-chips" aria-label="Filtrar por estado">
+    {% for opcion in filtros_estado %}
+    <a class="an-chip {% if estado_filtro == opcion.valor %}activo{% endif %} {% if opcion.valor == 'pendiente' and opcion.n %}alerta{% endif %}" href="?tipo={{ tipo }}{% if opcion.valor %}&estado={{ opcion.valor }}{% endif %}{% if busqueda %}&q={{ busqueda|urlencode }}{% endif %}{% if desde %}&desde={{ desde }}{% endif %}{% if hasta %}&hasta={{ hasta }}{% endif %}">{{ opcion.etiqueta }} <span class="n">{{ opcion.n }}</span></a>
+    {% endfor %}
+</div>
+{% endif %}
 
-    {% if puede_moderar %}
-        <form method="get" class="row g-3 align-items-end mb-4 p-3 rounded" style="background:#f8fafc;">
-            <input type="hidden" name="tipo" value="{{ tipo }}">
-            <div class="col-md-3"><label for="q" class="form-label">Buscar</label><input class="form-control" type="search" id="q" name="q" value="{{ busqueda }}" placeholder="Título o descripción"></div>
-            <div class="col-md-2"><label for="desde" class="form-label">Desde</label><input class="form-control" type="date" id="desde" name="desde" value="{{ desde }}"></div>
-            <div class="col-md-2"><label for="hasta" class="form-label">Hasta</label><input class="form-control" type="date" id="hasta" name="hasta" value="{{ hasta }}"></div>
-            {% if tipo == 'residentes' %}<div class="col-md-3"><label for="estado" class="form-label">Estado</label><select class="form-select" id="estado" name="estado"><option value="">Todos</option>{% for codigo, etiqueta in estados %}<option value="{{ codigo }}" {% if estado_filtro == codigo %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}</select></div>{% endif %}
-            <div class="col-md-2 d-flex gap-2"><button class="button" type="submit">Filtrar</button><a class="btn btn-outline-secondary" href="{% url 'anuncios:lista' %}?tipo={{ tipo }}">Limpiar</a></div>
-        </form>
-    {% endif %}
+{% if tipo == 'residentes' and puede_crear_residente %}
+<div class="an-aviso">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex:0 0 auto;margin-top:2px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span>Tus publicaciones las revisa un Gestor o Administrador antes de que otros residentes puedan verlas.</span>
+</div>
+{% endif %}
 
-    {% if tipo == 'residentes' and puede_crear_residente %}<div class="alert alert-info">Tus publicaciones deben ser revisadas por un Gestor o Administrador antes de que otros residentes puedan verlas.</div>{% endif %}
-
-    {% if grupos %}
-        <div class="d-grid gap-4">
-            {% for grupo in grupos %}
-                <section aria-label="Anuncios del {{ grupo.etiqueta }}">
-                    <div class="d-flex align-items-center gap-3 mb-3"><h3 class="h6 mb-0 text-primary">{{ grupo.etiqueta }}</h3><div class="border-top flex-grow-1"></div></div>
-                    <div class="d-grid gap-3">
-                        {% for anuncio in grupo.anuncios %}
-                            <article class="border rounded p-3 p-lg-4 bg-white">
-                                <div class="d-flex flex-wrap justify-content-between gap-2">
-                                    <div>
-                                        <div class="d-flex flex-wrap align-items-center gap-2"><h4 class="h5 mb-0">{{ anuncio.titulo }}</h4>
-                                            {% if puede_moderar %}<span class="badge {% if anuncio.estado == 'publicado' %}text-bg-success{% elif anuncio.estado == 'archivado' or anuncio.estado == 'rechazado' %}text-bg-secondary{% else %}text-bg-warning{% endif %}">{{ anuncio.get_estado_display }}</span>{% endif %}
-                                        </div>
-                                        <div class="small text-muted mt-1">
-                                            {{ anuncio.autor.nombre }} {{ anuncio.autor.apellido }} · {% localize off %}{{ anuncio.creado|date:"d/m/Y H:i" }}{% endlocalize %}
-                                            {% if tipo == 'residentes' and puede_moderar %} · {{ anuncio.unidad.edificio.nombre }} / Unidad {{ anuncio.unidad.numero_unidad }}{% endif %}
-                                            {% if tipo == 'residentes' and anuncio.estado == 'publicado' %} · {% if anuncio.alcance == 'condominio' %}Todo el condominio{% else %}{{ anuncio.unidad.edificio.nombre }}{% endif %}{% endif %}
-                                            {% if tipo == 'oficial' %} · {{ anuncio.get_alcance_display }}{% endif %}
-                                        </div>
-                                    </div>
-                                </div>
-                                <p class="mt-3 mb-0" style="white-space:pre-line;">{{ anuncio.descripcion }}</p>
-                                {% if anuncio.imagen %}<img src="{% url 'anuncios:imagen' tipo anuncio.id %}" alt="Imagen del anuncio: {{ anuncio.titulo }}" class="img-fluid rounded mt-3" style="max-height:420px;">{% endif %}
-                                {% if tipo == 'residentes' and puede_moderar and anuncio.estado == 'pendiente' %}
-                                    <div class="d-flex flex-wrap gap-2 mt-3 pt-3 border-top">
-                                        <form method="post" action="{% url 'anuncios:moderar' anuncio.id 'publicar' %}">{% csrf_token %}<button class="btn btn-success" type="submit">Aprobar y publicar</button></form>
-                                        <form method="post" action="{% url 'anuncios:moderar' anuncio.id 'rechazar' %}">{% csrf_token %}<button class="btn btn-outline-danger" type="submit">Rechazar</button></form>
-                                    </div>
-                                {% elif tipo == 'residentes' and anuncio.estado == 'pendiente' and anuncio.autor_id == perfil.id %}<div class="small text-warning mt-3">Pendiente de revisión</div>{% elif tipo == 'residentes' and anuncio.estado == 'rechazado' and anuncio.autor_id == perfil.id %}<div class="small text-muted mt-3">No fue aprobado para publicación.</div>{% endif %}
-                                {% if tipo == 'residentes' and anuncio.estado == 'publicado' and anuncio.moderado_por %}<div class="small text-muted mt-3">Publicado por {{ anuncio.moderado_por.nombre }} {{ anuncio.moderado_por.apellido }}.</div>{% endif %}
-                                {% if tipo == 'residentes' and puede_moderar and anuncio.estado == 'publicado' %}<form class="mt-3" method="post" action="{% url 'anuncios:moderar' anuncio.id 'archivar' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary" type="submit">Archivar publicación</button></form>{% elif tipo == 'residentes' and puede_moderar and anuncio.estado == 'archivado' %}<form class="mt-3" method="post" action="{% url 'anuncios:moderar' anuncio.id 'desarchivar' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-primary" type="submit">Desarchivar publicación</button></form>{% endif %}
-                                {% if tipo == 'oficial' and puede_moderar %}<div class="d-flex flex-wrap gap-2 mt-3">{% if anuncio.estado == 'borrador' %}<a class="btn btn-sm btn-outline-primary" href="{% url 'anuncios:editar_oficial' anuncio.id %}">Editar borrador</a><form method="post" action="{% url 'anuncios:estado_oficial' anuncio.id 'publicar' %}">{% csrf_token %}<button class="btn btn-sm btn-success" type="submit">Publicar</button></form>{% elif anuncio.estado == 'publicado' %}<form method="post" action="{% url 'anuncios:estado_oficial' anuncio.id 'archivar' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary" type="submit">Archivar</button></form>{% elif anuncio.estado == 'archivado' %}<form method="post" action="{% url 'anuncios:estado_oficial' anuncio.id 'desarchivar' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-primary" type="submit">Desarchivar</button></form>{% endif %}</div>{% endif %}
-                            </article>
-                        {% endfor %}
+{% if grupos %}
+    {% for grupo in grupos %}
+    <section aria-label="Anuncios del {{ grupo.dia|date:'j \d\e F' }}">
+        <h2 class="an-dia">{% if grupo.etiqueta %}<span class="rel">{{ grupo.etiqueta }}</span>{% endif %}<span class="fecha">{{ grupo.dia|date:"l j \d\e F" }}{% if grupo.dia.year != hoy_anio %} de {{ grupo.dia.year }}{% endif %}</span></h2>
+        {% for anuncio in grupo.anuncios %}
+        <article class="an-post {% if tipo == 'oficial' %}oficial{% endif %} {% if anuncio.estado == 'archivado' or anuncio.estado == 'rechazado' %}apagado{% endif %} {% if puede_moderar and anuncio.estado == 'pendiente' %}revisar{% endif %}">
+            <div class="an-post-head">
+                <div class="an-avatar" aria-hidden="true">
+                    {% if tipo == 'oficial' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+                    {% else %}{{ anuncio.autor.nombre|slice:":1" }}{{ anuncio.autor.apellido|slice:":1" }}{% endif %}
+                </div>
+                <div>
+                    <h3 class="an-titulo">{{ anuncio.titulo }}</h3>
+                    <div class="an-meta">
+                        {% if tipo == 'oficial' %}Administración · {{ anuncio.autor.nombre }} {{ anuncio.autor.apellido }}{% else %}{{ anuncio.autor.nombre }} {{ anuncio.autor.apellido }}{% if puede_moderar %} · {{ anuncio.unidad.edificio.nombre }}, unidad {{ anuncio.unidad.numero_unidad }}{% endif %}{% endif %}<span class="sep">·</span>{% localize off %}{{ anuncio.creado|date:"H:i" }}{% endlocalize %}<span class="sep">·</span><span class="an-alcance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>{% if tipo == 'oficial' %}{% if anuncio.alcance == 'todos' %}Todo el condominio{% elif anuncio.alcance == 'edificios' %}{% for e in anuncio.edificios.all %}{{ e.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}Edificios seleccionados{% endfor %}{% else %}{{ anuncio.unidades.all|length }} unidad{{ anuncio.unidades.all|length|pluralize:"es" }}{% endif %}{% else %}{% if anuncio.alcance == 'condominio' %}Todo el condominio{% else %}{{ anuncio.unidad.edificio.nombre }}{% endif %}{% endif %}</span>
                     </div>
-                </section>
-            {% endfor %}
-        </div>
-        {% include "core/_paginacion.html" %}
-    {% else %}
-        <div class="py-4"><h3 class="h5">No hay anuncios para mostrar</h3><p class="text-muted mb-0">Cuando haya una publicación disponible, aparecerá aquí.</p></div>
-    {% endif %}
-</section>
+                </div>
+                <div class="an-etiquetas">
+                    {% if anuncio.nuevo and anuncio.estado == 'publicado' and anuncio.autor_id != perfil.id %}<span class="an-tag nuevo">Nuevo</span>{% endif %}
+                    {% if puede_moderar or anuncio.estado != 'publicado' %}<span class="an-tag {{ anuncio.estado }}">{% if anuncio.estado == 'pendiente' %}Por revisar{% else %}{{ anuncio.get_estado_display }}{% endif %}</span>{% endif %}
+                </div>
+            </div>
+
+            <div class="an-cuerpo">
+                <p class="an-texto">{{ anuncio.descripcion }}</p>
+                {% if anuncio.imagen %}<a class="an-imagen" href="{% url 'anuncios:imagen' tipo anuncio.id %}" target="_blank" rel="noopener" title="Ver imagen completa"><img src="{% url 'anuncios:imagen' tipo anuncio.id %}" alt="Imagen del anuncio: {{ anuncio.titulo }}" loading="lazy"></a>{% endif %}
+            </div>
+
+            {% if tipo == 'residentes' and puede_moderar and anuncio.estado == 'pendiente' %}
+            <div class="an-pie">
+                <span class="info">Revisa que cumpla el reglamento antes de publicarlo.</span>
+                <form method="post" action="{% url 'anuncios:moderar' anuncio.id 'rechazar' %}" data-confirm-title="No aprobar publicación" data-confirm="«{{ anuncio.titulo }}» no se publicará. El residente verá que no fue aprobado." data-confirm-label="No aprobar" data-confirm-tone="danger">{% csrf_token %}<button class="an-btn peligro" type="submit">No aprobar</button></form>
+                <form method="post" action="{% url 'anuncios:moderar' anuncio.id 'publicar' %}">{% csrf_token %}<button class="an-btn ok" type="submit">Aprobar y publicar</button></form>
+            </div>
+            {% elif tipo == 'residentes' and anuncio.estado == 'pendiente' and anuncio.autor_id == perfil.id %}
+            <div class="an-pie"><span class="info">Lo verán tus vecinos cuando la administración lo apruebe.</span></div>
+            {% elif tipo == 'residentes' and anuncio.estado == 'rechazado' and anuncio.autor_id == perfil.id %}
+            <div class="an-pie"><span class="info">La administración no aprobó esta publicación. Si tienes dudas, escríbele por Tickets.</span></div>
+            {% elif tipo == 'residentes' and puede_moderar and anuncio.estado == 'publicado' %}
+            <div class="an-pie">
+                <span class="info">{% if anuncio.moderado_por %}Aprobado por {{ anuncio.moderado_por.nombre }} {{ anuncio.moderado_por.apellido }}{% endif %}</span>
+                <form method="post" action="{% url 'anuncios:moderar' anuncio.id 'archivar' %}" data-confirm-title="Archivar publicación" data-confirm="«{{ anuncio.titulo }}» dejará de verse para los residentes. Podrás desarchivarla después." data-confirm-label="Archivar" data-confirm-tone="warning">{% csrf_token %}<button class="an-btn" type="submit">Archivar</button></form>
+            </div>
+            {% elif tipo == 'residentes' and puede_moderar and anuncio.estado == 'archivado' %}
+            <div class="an-pie"><span class="info">Archivado: los residentes no lo ven.</span><form method="post" action="{% url 'anuncios:moderar' anuncio.id 'desarchivar' %}">{% csrf_token %}<button class="an-btn" type="submit">Desarchivar</button></form></div>
+            {% elif tipo == 'oficial' and puede_moderar %}
+            <div class="an-pie">
+                {% if anuncio.estado == 'borrador' %}
+                    <span class="info">Borrador: todavía no lo ve nadie.</span>
+                    <a class="an-btn" href="{% url 'anuncios:editar_oficial' anuncio.id %}">Editar</a>
+                    <form method="post" action="{% url 'anuncios:estado_oficial' anuncio.id 'publicar' %}" data-confirm-title="Publicar anuncio" data-confirm="«{{ anuncio.titulo }}» se publicará y se notificará a los residentes." data-confirm-label="Publicar" data-confirm-tone="success">{% csrf_token %}<button class="an-btn ok" type="submit">Publicar</button></form>
+                {% elif anuncio.estado == 'publicado' %}
+                    <span class="info">Visible para los residentes.</span>
+                    <form method="post" action="{% url 'anuncios:estado_oficial' anuncio.id 'archivar' %}" data-confirm-title="Archivar anuncio" data-confirm="«{{ anuncio.titulo }}» dejará de verse para los residentes. Podrás desarchivarlo después." data-confirm-label="Archivar" data-confirm-tone="warning">{% csrf_token %}<button class="an-btn" type="submit">Archivar</button></form>
+                {% elif anuncio.estado == 'archivado' %}
+                    <span class="info">Archivado: los residentes no lo ven.</span>
+                    <form method="post" action="{% url 'anuncios:estado_oficial' anuncio.id 'desarchivar' %}">{% csrf_token %}<button class="an-btn" type="submit">Desarchivar</button></form>
+                {% endif %}
+            </div>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </section>
+    {% endfor %}
+    <div class="mt-3">{% include "core/_paginacion.html" %}</div>
+{% else %}
+    <div class="an-vacio">
+        {% if hay_filtros %}
+            <h2>Ningún anuncio coincide con la búsqueda</h2>
+            <p class="mb-0"><a href="?tipo={{ tipo }}">Quitar filtros</a></p>
+        {% elif estado_filtro %}
+            <h2>No hay anuncios en este estado</h2>
+            <p class="mb-0"><a href="?tipo={{ tipo }}">Ver los anuncios actuales</a></p>
+        {% elif tipo == 'oficial' %}
+            <h2>Todavía no hay anuncios oficiales</h2>
+            <p class="mb-0">{% if puede_publicar_oficial %}Publica el primero para informar a los residentes.{% else %}Aquí aparecerán los avisos de la administración.{% endif %}</p>
+        {% else %}
+            <h2>Todavía no hay publicaciones de residentes</h2>
+            <p class="mb-3">{% if puede_crear_residente %}Comparte un aviso con tus vecinos: una venta, una mascota perdida, una actividad.{% else %}Aquí aparecerán las publicaciones de los residentes.{% endif %}</p>
+            {% if puede_crear_residente %}<a class="button" href="{% url 'anuncios:crear' %}?tipo=residentes">+ Publicar anuncio</a>{% endif %}
+        {% endif %}
+    </div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    // Textos largos: se recortan a 5 líneas con "Ver más"
+    document.querySelectorAll(".an-texto").forEach(function (texto) {
+        texto.classList.add("recortado");
+        if (texto.scrollHeight <= texto.clientHeight + 2) { texto.classList.remove("recortado"); return; }
+        var boton = document.createElement("button");
+        boton.type = "button"; boton.className = "an-mas"; boton.textContent = "Ver más";
+        boton.addEventListener("click", function () {
+            var abierto = texto.classList.toggle("recortado") === false;
+            boton.textContent = abierto ? "Ver menos" : "Ver más";
+        });
+        texto.after(boton);
+    });
+    // Las fechas filtran al elegirlas
+    var filtros = document.getElementById("anFiltros");
+    if (filtros) {
+        filtros.querySelectorAll("input[type=date]").forEach(function (campo) {
+            campo.addEventListener("change", function () { filtros.submit(); });
+        });
+    }
+})();
+</script>
 {% endblock %}

@@ -1,744 +1,283 @@
 {% extends "core/base.html" %}
 
-{% block content %}
-
+{% block title %}Nueva reserva | Comunidad al Día{% endblock %}
+{% block page_title %}Reservas{% endblock %}
+{% block extra_css %}{% include "core/reservaciones/_estilos.html" %}
 <style>
-.agenda-contenedor{overflow-x:auto;border:1px solid #dee2e6;border-radius:10px;background:#fff}
-.agenda{min-width:900px}
+/* ------------------------------------------------------------ paso 1: áreas */
+.rs-areas{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.rs-area-op{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s}
+.rs-area-op:hover{border-color:#b7d9cf;background:#fbfdfc}
+.rs-area-op:focus-visible{outline:2px solid var(--cad-green);outline-offset:2px}
+.rs-area-op.activa{border-color:var(--cad-green);box-shadow:0 0 0 1px var(--cad-green) inset;background:#f3faf7}
+.rs-area-op .nombre{font-weight:650;color:#0f172a}
+.rs-area-op .cond{font-size:12px;color:#64748b}
+.rs-area-op .datos{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:#64748b}
+.rs-area-op.activa .nombre::after{content:" ✓";color:var(--cad-green)}
 
-.agenda-header{
-    display:grid;
-    grid-template-columns:105px repeat(7,1fr);
-    border-bottom:1px solid #dee2e6;
-    background:#f8f9fa
-}
+/* ------------------------------------------------------------ distribución */
+.rs-reservar{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.rs-lateral{position:sticky;top:84px}
+@media (max-width:1199.98px){.rs-reservar{grid-template-columns:minmax(0,1fr)}.rs-lateral{position:static}}
 
-.agenda-header>div{
-    padding:10px 5px;
-    text-align:center;
-    font-weight:600;
-    border-right:1px solid #dee2e6
-}
+.rs-espera{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:220px;padding:30px;border:1px dashed #d5dbe1;border-radius:12px;background:#fff;color:#64748b;text-align:center}
+.rs-espera strong{color:#0f172a;font-size:16px}
+#agenda-card[style*="block"] ~ #rsSinArea{display:none}
 
-.agenda-header>div:last-child{border-right:none}
+/* ------------------------------------------------------------ paso 2: agenda */
+.rs-agenda-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.rs-agenda-head h2{display:flex;align-items:center;gap:10px;margin:0;font-size:17px;font-weight:650}
+#semana-titulo{margin:4px 0 0 36px;color:#64748b;font-size:14px}
+.rs-semana{display:flex;gap:6px}
+.rs-semana button{display:inline-grid;place-items:center;min-width:38px;height:36px;padding:0 10px;border:1px solid #d5dbe1;border-radius:8px;background:#fff;color:#334155;font-weight:600;font-size:14px}
+.rs-semana button:hover{border-color:#94a3b8}
+.rs-condiciones{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.rs-cond{display:inline-flex;gap:5px;padding:4px 10px;border-radius:999px;background:#f1f5f9;font-size:12px;color:#475569}
+.rs-cond strong{font-weight:500;color:#64748b}
+.rs-cond span{font-weight:700;color:#0f172a}
 
-.agenda-dia-hoy{background:#e9f2ff;color:#0d6efd}
-
-.agenda-cuerpo{
-    display:grid;
-    grid-template-columns:105px repeat(7,1fr)
-}
-
-.hora-label{
-    height:30px;
-    border-right:1px solid #dee2e6;
-    border-bottom:1px solid #dee2e6;
-    font-size:10px;
-    color:#6c757d;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    background:#f8f9fa;
-    white-space:nowrap
-}
-
-.bloque-horario{
-    height:30px;
-    border-right:1px solid #e9ecef;
-    border-bottom:1px solid #e9ecef;
-    cursor:crosshair;
-    position:relative;
-    transition:background-color .12s ease;
-    touch-action:none;
-    user-select:none
-}
-
-.bloque-horario:hover{background:#e9f2ff}
-.bloque-horario.disponible{background:#fff}
-.bloque-horario.fuera-horario{background:#f1f3f5;cursor:not-allowed}
-.bloque-horario.cerrado{background:repeating-linear-gradient(135deg,#fff1f0,#fff1f0 7px,#ffe0de 7px,#ffe0de 14px);cursor:not-allowed}
-.bloque-horario.ocupado{background:#fd7e14;cursor:not-allowed}
-.bloque-horario.pasado{background:#e9ecef;cursor:not-allowed}
-
-.bloque-horario.seleccionado{
-    background:#0d6efd!important;
-    border-left:2px solid #0a58ca;
-    border-right:2px solid #0a58ca;
-    z-index:2;
-    cursor:move
-}
-
-.resize-handle{
-    position:absolute;
-    left:50%;
-    width:32px;
-    height:7px;
-    z-index:8;
-    cursor:ns-resize;
-    transform:translateX(-50%);
-    background:linear-gradient(180deg,#334155 0%,#111827 100%);
-    border-radius:2px;
-    box-shadow:0 1px 2px rgba(15,23,42,.4);
-    opacity:.9
-}
-.resize-handle::after{
-    content:"";
-    position:absolute;
-    left:calc(50% - 8px);
-    top:2px;
-    width:3px;
-    height:3px;
-    border-radius:50%;
-    background:#e2e8f0;
-    box-shadow:6px 0 0 #e2e8f0,12px 0 0 #e2e8f0
-}
-.resize-handle:hover{
-    background:linear-gradient(180deg,#475569 0%,#1e293b 100%);
-    box-shadow:0 1px 3px rgba(15,23,42,.55),0 0 0 1px rgba(255,255,255,.55);
-    opacity:1
-}
-.resize-handle.top{top:0}
-.resize-handle.bottom{bottom:0}
-
-.bloque-horario.seleccionado-inicio{
-    border-top:2px solid #2563eb;
-    border-top-left-radius:5px;
-    border-top-right-radius:5px
-}
-
-.bloque-horario.seleccionado-fin{
-    border-bottom:2px solid #2563eb;
-    border-bottom-left-radius:5px;
-    border-bottom-right-radius:5px
-}
-
-.bloque-reserva{
-    position:absolute;
-    inset:2px;
-    background:#fd7e14;
-    border:1px solid #e8590c;
-    border-radius:4px
-}
-
-.indicador-termino{
-    position:absolute;
-    left:0;
-    right:0;
-    bottom:-1px;
-    height:3px;
-    background:#2563eb;
-    z-index:5
-}
-
-.etiqueta-termino{
-    position:absolute;
-    right:4px;
-    bottom:2px;
-    font-size:10px;
-    font-weight:700;
-    color:#fff;
-    background:#0a58ca;
-    padding:1px 4px;
-    border-radius:3px;
-    z-index:6;
-    white-space:nowrap
-}
-
-.duracion-opciones{display:flex;flex-wrap:wrap;gap:8px}
-.duracion-opcion{min-width:80px}
-
-.duracion-opcion.activa{
-    background:#0d6efd;
-    color:#fff;
-    border-color:#0d6efd
-}
-
-.regla-card{
-    background:#f8f9fa;
-    border-radius:8px;
-    padding:12px;
-    height:100%
-}
-
-.regla-card strong{
-    display:block;
-    font-size:13px;
-    color:#6c757d;
-    margin-bottom:4px
-}
-
-.regla-card span{
-    font-size:15px;
-    font-weight:600
-}
-
-#agenda-card,#reserva-seleccionada,#btn-confirmar{display:none}
-
-.leyenda{display:flex;flex-wrap:wrap;gap:18px;font-size:13px}
-
-.leyenda-item{
-    display:flex;
-    align-items:center;
-    gap:6px
-}
-
-.leyenda-color{
-    width:16px;
-    height:16px;
-    border-radius:3px;
-    border:1px solid #ced4da
-}
-
+.leyenda{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:10px;font-size:12px;color:#475569}
+.leyenda-item{display:flex;align-items:center;gap:6px}
+.leyenda-color{width:14px;height:14px;border-radius:4px;border:1px solid #d5dbe1}
 .leyenda-disponible{background:#fff}
-.leyenda-fuera{background:#f1f3f5}
-.leyenda-cerrado{background:repeating-linear-gradient(135deg,#fff1f0,#fff1f0 4px,#ffe0de 4px,#ffe0de 8px);border-color:#dc3545}
-.leyenda-ocupado{background:#fd7e14}
+.leyenda-fuera{background:#eef1f4;border-color:#e2e8f0}
+.leyenda-cerrado{background:repeating-linear-gradient(135deg,#fff1f0,#fff1f0 3px,#fecaca 3px,#fecaca 6px);border-color:#fca5a5}
+.leyenda-ocupado{background:#f6b66e;border-color:#ec9a45}
+.leyenda-seleccionado{background:var(--cad-green);border-color:#0f5e50}
 
-.leyenda-seleccionado{
-    background:#0d6efd;
-    border:2px solid #0a58ca
-}
+.agenda-contenedor{overflow-x:auto;border:1px solid #e5e7eb;border-radius:10px;background:#fff}
+.agenda{min-width:620px}
+.agenda-header{display:grid;grid-template-columns:58px repeat(7,1fr);position:sticky;top:0;z-index:9;border-bottom:1px solid #e5e7eb;background:#f8fafc}
+.agenda-header>div{display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 2px;border-right:1px solid #eef1f4;font-size:12px;color:#64748b}
+.agenda-header>div:last-child{border-right:none}
+.agenda-header .dia-num{font-size:16px;font-weight:700;color:#0f172a}
+.agenda-header .badge{font-size:10px;margin-top:2px}
+.agenda-dia-hoy{background:#e8f5f1}
+.agenda-dia-hoy,.agenda-dia-hoy .dia-num{color:var(--cad-green)!important}
+.agenda-cuerpo{display:grid;grid-template-columns:58px repeat(7,1fr)}
+.hora-label{height:28px;padding:3px 8px 0 0;border-right:1px solid #eef1f4;border-top:1px solid #e5e7eb;font-size:11px;color:#64748b;display:flex;align-items:flex-start;justify-content:flex-end;background:#fff;white-space:nowrap;font-variant-numeric:tabular-nums;position:sticky;left:0;z-index:4}
+.hora-label.media{border-top-color:transparent}
+.agenda-header>div:first-child{position:sticky;left:0;z-index:4;background:#f8fafc}
+.hora-label.media{color:transparent}
+.bloque-horario{height:28px;border-right:1px solid #f1f3f5;border-bottom:1px solid #f1f3f5;cursor:pointer;position:relative;transition:background-color .1s;touch-action:none;user-select:none}
+.bloque-horario[data-minutos$="00"],.bloque-horario{border-top:0}
+.bloque-horario.disponible:hover{background:#e8f5f1}
+.bloque-horario.disponible{background:#fff}
+.bloque-horario.fuera-horario{background:#eef1f4;cursor:not-allowed}
+.bloque-horario.pasado{background:#f3f4f6;cursor:not-allowed}
+.bloque-horario.cerrado{background:repeating-linear-gradient(135deg,#fff1f0,#fff1f0 6px,#fee2e2 6px,#fee2e2 12px);cursor:not-allowed}
+.bloque-horario.ocupado{background:#fff;cursor:not-allowed}
+.bloque-reserva{position:absolute;inset:0 3px;background:#f6b66e;border-left:3px solid #e07b1f}
+.bloque-horario.seleccionado{background:var(--cad-green)!important;z-index:2;cursor:move;border-bottom-color:var(--cad-green)}
+.bloque-horario.seleccionado-inicio{border-top-left-radius:6px;border-top-right-radius:6px}
+.bloque-horario.seleccionado-fin{border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.resize-handle{position:absolute;left:50%;width:28px;height:6px;z-index:8;cursor:ns-resize;transform:translateX(-50%);background:#fff;border-radius:3px;box-shadow:0 1px 2px rgb(0 0 0 / 30%);opacity:.95}
+.resize-handle.top{top:3px}
+.resize-handle.bottom{bottom:3px}
+.indicador-termino{display:none}
+.etiqueta-termino{position:absolute;right:4px;bottom:3px;z-index:6;padding:0 4px;border-radius:3px;background:rgb(0 0 0 / 22%);color:#fff;font-size:10px;font-weight:700;white-space:nowrap}
+.bloque-horario.seleccionado-fin .resize-handle.bottom{left:40%}
+.mensaje-agenda{padding:30px;text-align:center;color:#64748b}
+.rs-ayuda-agenda{margin:10px 0 0;color:#64748b;font-size:13px}
 
-.mensaje-agenda{
-    padding:30px;
-    text-align:center;
-    color:#6c757d
-}
+/* ------------------------------------------------------------ paso 3: resumen */
+#reserva-seleccionada,#agenda-card{display:none}
+/* El botón queda siempre visible: si falta algo, el envío explica qué (unidad, horario…) */
+#btn-confirmar{display:inline-flex!important;justify-content:center}
+#reserva-seleccionada[style*="block"] + #rsSinHorario{display:none}
+.rs-unidad{padding:10px 12px;border-radius:8px;background:#f8fafc;font-weight:600;color:#0f172a}
+.rs-elegido{padding:14px;border-radius:10px;background:#f3faf7;border:1px solid #cfe7df}
+.rs-elegido .fecha{display:block;font-size:13px;color:#0f6b58;font-weight:600}
+.rs-elegido .fecha::first-letter{text-transform:uppercase}
+.rs-elegido .horas{display:block;margin-top:2px;font-size:22px;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums}
+.duracion-opciones{display:flex;flex-wrap:wrap;gap:6px}
+.duracion-opcion{padding:4px 10px;border:1px solid #d5dbe1;border-radius:999px;background:#fff;color:#334155;font-size:13px;font-weight:600}
+.duracion-opcion:hover{border-color:#94a3b8}
+.duracion-opcion.activa{background:var(--cad-green);border-color:var(--cad-green);color:#fff}
+.duracion-opcion[hidden]{display:none}
+.rs-sin-horario{padding:14px;border:1px dashed #d5dbe1;border-radius:10px;color:#64748b;font-size:14px;text-align:center}
+.rs-confirmar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#btn-confirmar{flex:1 1 auto}
+.rs-reglas-uso{border-left:4px solid var(--cad-green)}
+.rs-reglas-uso ul{margin:0;padding-left:18px;font-size:14px}
+.rs-reglas-uso li+li{margin-top:4px}
 </style>
+{% endblock %}
 
-<div class="container-fluid mt-4 mb-5">
-
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h2 class="mb-1">Nueva reserva</h2>
-            <p class="text-muted mb-0">
-                Selecciona un área y el horario que deseas reservar.
-            </p>
-        </div>
-
-        <a href="{% url 'reservaciones_lista' %}"
-           class="btn btn-outline-secondary">
-            Volver
-        </a>
+{% block content %}
+<div class="rs-head">
+    <div>
+        <a class="rs-volver" href="{% url 'reservaciones_lista' %}">‹ Reservas</a>
+        <h1>Nueva reserva</h1>
+        <p>Elige el área, marca el horario en la agenda y confirma.</p>
     </div>
-
-    {% if messages %}
-        {% for message in messages %}
-            <div class="alert alert-{{ message.tags }} alert-dismissible fade show">
-                {{ message }}
-                <button type="button"
-                        class="btn-close"
-                        data-bs-dismiss="alert">
-                </button>
-            </div>
-        {% endfor %}
-    {% endif %}
-
-    {% if errores %}
-        <div class="alert alert-danger" role="alert" aria-live="assertive">
-            <strong>No se pudo completar la reserva.</strong>
-            {% for error in errores %}<div>{{ error }}</div>{% endfor %}
-        </div>
-    {% endif %}
-
-    {% if form.errors %}
-        <div class="alert alert-danger">
-            <strong>No se pudo crear la reserva.</strong>
-
-            {% for field in form %}
-                {% for error in field.errors %}
-                    <div>{{ error }}</div>
-                {% endfor %}
-            {% endfor %}
-
-            {% for error in form.non_field_errors %}
-                <div>{{ error }}</div>
-            {% endfor %}
-        </div>
-    {% endif %}
-
-    <div class="row g-4">
-
-        <div class="col-lg-9">
-
-            <!-- ÁREA COMÚN -->
-            <div class="card shadow-sm mb-4">
-                <div class="card-body">
-
-                    <h5 class="card-title mb-3">
-                        Área común
-                    </h5>
-
-                    <label for="area_comun" class="form-label">
-                        Selecciona el área que deseas reservar
-                    </label>
-
-                    <select id="area_comun"
-                            name="area_comun"
-                            class="form-select"
-                            required>
-
-                        <option value="">
-                            Selecciona un área común
-                        </option>
-
-                        {% for area in areas %}
-                            <option value="{{ area.id }}"
-                                data-capacidad="{{ area.capacidad|default:'' }}"
-                                data-duracion="{{ area.duracion_maxima|default:'' }}"
-                                data-anticipacion="{{ area.dias_anticipacion_maxima|default:'' }}"
-                                data-consecutivas="{{ area.permite_reservas_consecutivas|yesno:'true,false' }}">
-                                {{ area.condominio.nombre }} · {{ area.nombre }}
-                            </option>
-                        {% endfor %}
-
-                    </select>
-
-                    <div id="resumen-area"
-                         class="mt-3 text-muted">
-                    </div>
-
-                </div>
-            </div>
-
-
-            <!-- UNIDAD -->
-            <div class="card shadow-sm mb-4">
-
-                <div class="card-body">
-
-                    <h5 class="card-title mb-3">
-                        Unidad asociada
-                    </h5>
-
-                    {% if unidades|length == 1 %}
-
-                        {% for unidad in unidades %}
-
-                            <div class="form-control bg-light">
-                                {{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}
-                            </div>
-
-                            <input type="hidden"
-                                   id="unidad"
-                                   name="unidad"
-                                   value="{{ unidad.id }}">
-
-                        {% endfor %}
-
-                        <div class="form-text">
-                            Esta unidad está asociada a tu cuenta.
-                        </div>
-
-                    {% else %}
-
-                        <div class="alert alert-warning mb-3">
-                            Tu cuenta tiene más de una unidad asociada.
-                            Selecciona la unidad correspondiente.
-                        </div>
-
-                        <select id="unidad"
-                                name="unidad"
-                                class="form-select"
-                                required>
-
-                            <option value="">
-                                Selecciona una unidad
-                            </option>
-
-                            {% for unidad in unidades %}
-
-                                <option value="{{ unidad.id }}">
-                                    {{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}
-                                </option>
-
-                            {% endfor %}
-
-                        </select>
-
-                    {% endif %}
-
-                </div>
-
-            </div>
-
-
-            <!-- AGENDA -->
-            <div id="agenda-card"
-                 class="card shadow-sm mb-4">
-
-                <div class="card-body">
-
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-
-                        <div>
-                            <h5 class="card-title mb-1">
-                                Disponibilidad
-                            </h5>
-
-                            <div id="semana-titulo"
-                                 class="text-muted">
-                            </div>
-                        </div>
-
-                        <div class="btn-group">
-
-                            <button type="button"
-                                    id="semana-anterior"
-                                    class="btn btn-outline-secondary">
-                                ‹
-                            </button>
-
-                            <button type="button"
-                                    id="semana-siguiente"
-                                    class="btn btn-outline-secondary">
-                                ›
-                            </button>
-
-                        </div>
-
-                    </div>
-
-
-                    <!-- LEYENDA -->
-                    <div class="leyenda mb-3">
-
-                        <div class="leyenda-item">
-                            <span class="leyenda-color leyenda-disponible"></span>
-                            Horario disponible
-                        </div>
-
-                        <div class="leyenda-item">
-                            <span class="leyenda-color leyenda-fuera"></span>
-                            Fuera de horario
-                        </div>
-
-                        <div class="leyenda-item">
-                            <span class="leyenda-color leyenda-ocupado"></span>
-                            Reservado
-                        </div>
-
-                        <div class="leyenda-item">
-                            <span class="leyenda-color leyenda-cerrado"></span>
-                            Cerrado ese día
-                        </div>
-
-                        <div class="leyenda-item">
-                            <span class="leyenda-color leyenda-seleccionado"></span>
-                            Seleccionado
-                        </div>
-
-                    </div>
-
-                    <div id="avisos-cierre" class="alert alert-warning py-2 mb-3 d-none" role="status" aria-live="polite"></div>
-
-
-                    <div class="agenda-contenedor">
-                        <div id="agenda"
-                             class="agenda">
-                        </div>
-                    </div>
-
-                </div>
-            </div>
-
-
-            <!-- RESERVA SELECCIONADA -->
-            <div id="reserva-seleccionada"
-                 class="card shadow-sm mb-4">
-
-                <div class="card-body">
-
-                    <h5 class="card-title mb-3">
-                        Horario seleccionado
-                    </h5>
-
-                    <div class="row g-3 mb-4">
-
-                        <div class="col-md-4">
-                            <div class="regla-card">
-                                <strong>Fecha</strong>
-                                <span id="resumen-fecha">-</span>
-                            </div>
-                        </div>
-
-                        <div class="col-md-4">
-                            <div class="regla-card">
-                                <strong>Inicio</strong>
-                                <span id="resumen-inicio">-</span>
-                            </div>
-                        </div>
-
-                        <div class="col-md-4">
-                            <div class="regla-card">
-                                <strong>Término</strong>
-                                <span id="resumen-fin">-</span>
-                            </div>
-                        </div>
-
-                    </div>
-
-
-                    <!-- DURACIÓN -->
-                    <div class="mb-4">
-
-                        <label class="form-label fw-semibold">
-                            Duración
-                        </label>
-
-                        <div id="duracion-opciones"
-                             class="duracion-opciones">
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="30">
-                                30 min
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="60">
-                                1 hora
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="90">
-                                1,5 horas
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="120">
-                                2 horas
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="150">
-                                2,5 horas
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="180">
-                                3 horas
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="240">
-                                4 horas
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="300">
-                                5 horas
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-outline-primary duracion-opcion"
-                                    data-minutos="360">
-                                6 horas
-                            </button>
-
-                        </div>
-
-                        <div id="mensaje-duracion"
-                             class="form-text mt-2">
-                            Arrastra sobre la agenda para elegir el horario. Puedes mover la selección o ajustar sus extremos.
-                        </div>
-
-                    </div>
-
-
-                    <!-- REGLAS -->
-                    <div class="row g-3">
-
-                        <div class="col-md-3">
-                            <div class="regla-card">
-                                <strong>Duración máxima</strong>
-                                <span id="regla-duracion">-</span>
-                            </div>
-                        </div>
-
-                        <div class="col-md-3">
-                            <div class="regla-card">
-                                <strong>Anticipación máxima</strong>
-                                <span id="regla-anticipacion">-</span>
-                            </div>
-                        </div>
-
-                        <div class="col-md-3">
-                            <div class="regla-card">
-                                <strong>Capacidad</strong>
-                                <span id="regla-capacidad">-</span>
-                            </div>
-                        </div>
-
-                        <div class="col-md-3">
-                            <div class="regla-card">
-                                <strong>Reservas consecutivas</strong>
-                                <span id="regla-consecutivas">-</span>
-                            </div>
-                        </div>
-
-                        <div class="col-md-3">
-                            <div class="regla-card">
-                                <strong>Reservas por unidad al día</strong>
-                                <span id="regla-max-reservas-dia">-</span>
-                            </div>
-                        </div>
-
-                    </div>
-
-                </div>
-            </div>
-
-
-            <!-- FORMULARIO -->
-            <div class="card shadow-sm">
-
-                <div class="card-body">
-
-                    <form method="post"
-                          id="form-reserva">
-
-                        {% csrf_token %}
-
-                        <input type="hidden"
-                               name="area_comun"
-                               id="area_comun_form">
-
-                        <input type="hidden"
-                               name="unidad"
-                               id="unidad_form">
-
-                        <input type="hidden"
-                               name="fecha_reserva"
-                               id="fecha_reserva">
-
-                        <input type="hidden"
-                               name="fin_reserva"
-                               id="fin_reserva">
-
-
-                        <div class="mb-4">
-                            <label for="cantidad_personas" class="form-label">Personas que asistirán</label>
-                            <input type="number" id="cantidad_personas" name="cantidad_personas" class="form-control" min="1" max="1000" value="{{ datos.cantidad_personas|default:'1' }}" required>
-                            <small id="ayuda-capacidad" class="form-text text-muted">Indica cuántas personas asistirán. Se validará con la capacidad del área seleccionada.</small>
-                        </div>
-
-                        <div class="mb-4">
-
-                            <label for="notas"
-                                   class="form-label">
-                                Notas
-                            </label>
-
-                            <textarea id="notas"
-                                      name="notas"
-                                      class="form-control"
-                                      rows="4"
-                                      placeholder="Agrega alguna observación si es necesario..."></textarea>
-
-                        </div>
-
-
-                        <div id="mensaje-formulario"
-                             class="mb-3">
-                        </div>
-
-
-                        <div class="d-flex justify-content-end gap-2">
-
-                            <a href="{% url 'reservaciones_lista' %}"
-                               class="btn btn-outline-secondary">
-                                Cancelar
-                            </a>
-
-                            <button type="submit"
-                                    id="btn-confirmar"
-                                    class="btn btn-primary">
-                                Confirmar reserva
-                            </button>
-
-                        </div>
-
-                    </form>
-
-                </div>
-            </div>
-
-        </div>
-
-
-        <!-- PANEL LATERAL -->
-        <div class="col-lg-3">
-
-            <div class="card shadow-sm">
-
-                <div class="card-body">
-
-                    <h5 class="card-title">
-                        ¿Cómo reservar?
-                    </h5>
-
-                    <ol class="small text-muted mb-0">
-
-                        <li class="mb-2">
-                            Selecciona un área común.
-                        </li>
-
-                        <li class="mb-2">
-                            Revisa su disponibilidad.
-                        </li>
-
-                        <li class="mb-2">
-                            Haz clic en el horario que deseas.
-                        </li>
-
-                        <li class="mb-2">
-                            Selecciona la duración.
-                        </li>
-
-                        <li>
-                            Confirma tu reserva.
-                        </li>
-
-                    </ol>
-
-                </div>
-            </div>
-
-
-            <div id="reglas-area"
-                 class="card shadow-sm mt-3"
-                 style="display:none; border-left: 4px solid #167c69;">
-
-                <div class="card-body">
-
-                    <h6 class="fw-semibold mb-1">
-                        Reglas de uso del área
-                    </h6>
-
-                    <p class="small text-muted mb-2">
-                        Al reservar te comprometes a respetarlas.
-                    </p>
-
-                    <ul id="reglas-uso-lista" class="small mb-0 ps-3"></ul>
-
-                </div>
-            </div>
-
-        </div>
-
-    </div>
-
 </div>
 
+{% if errores or form.errors %}
+<div class="alert alert-danger" role="alert" aria-live="assertive" tabindex="-1" id="rsErrores">
+    <strong class="d-block mb-1">No se pudo crear la reserva.</strong>
+    <ul class="mb-0 ps-3">
+        {% for error in errores %}<li>{{ error }}</li>{% endfor %}
+        {% for field in form %}{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}{% endfor %}
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}
 
+<!-- ============================== 1. ÁREA ============================== -->
+<section class="rs-card">
+    <h2><span class="rs-paso">1</span>Elige el área</h2>
+    <p class="rs-desc">Solo aparecen las áreas que se pueden reservar.</p>
+    <label for="area_comun" class="visually-hidden">Área común</label>
+    <select id="area_comun" name="area_comun" class="form-select visually-hidden" required tabindex="-1">
+        <option value="">Selecciona un área común</option>
+        {% for area in areas %}
+        <option value="{{ area.id }}" data-capacidad="{{ area.capacidad|default:'' }}" data-duracion="{{ area.duracion_maxima|default:'' }}" data-anticipacion="{{ area.dias_anticipacion_maxima|default:'' }}" data-consecutivas="{{ area.permite_reservas_consecutivas|yesno:'true,false' }}" {% if datos.area_comun == area.id|stringformat:"s" %}selected{% endif %}>{{ area.condominio.nombre }} · {{ area.nombre }}</option>
+        {% endfor %}
+    </select>
+    {% if areas %}
+    <div class="rs-areas" role="radiogroup" aria-label="Área común">
+        {% for area in areas %}
+        <button type="button" class="rs-area-op" role="radio" aria-checked="false" data-area="{{ area.id }}">
+            <span class="nombre">{{ area.nombre }}</span>
+            {% if condominios|length > 1 %}<span class="cond">{{ area.condominio.nombre }}</span>{% endif %}
+            <span class="datos">
+                {% if area.capacidad %}<span>Hasta {{ area.capacidad }} personas</span>{% endif %}
+                {% if area.duracion_maxima %}<span>Máx. {{ area.duracion_maxima }} h</span>{% endif %}
+            </span>
+        </button>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="rs-sin-horario">Tu condominio todavía no tiene áreas comunes disponibles para reservar.</div>
+    {% endif %}
+    <div id="resumen-area" class="d-none"></div>
+</section>
+
+<div class="rs-reservar">
+    <div>
+        <!-- ============================== 2. HORARIO ============================== -->
+        <section id="agenda-card" class="rs-card">
+            <div class="rs-agenda-head">
+                <div>
+                    <h2><span class="rs-paso">2</span>Marca el día y el horario</h2>
+                    <div id="semana-titulo"></div>
+                </div>
+                <div class="rs-semana">
+                    <button type="button" id="semana-anterior" aria-label="Semana anterior">‹</button>
+                    <button type="button" id="semana-siguiente" aria-label="Semana siguiente">›</button>
+                </div>
+            </div>
+
+            <div class="rs-condiciones" aria-label="Condiciones del área">
+                <span class="rs-cond"><strong>Duración máxima</strong><span id="regla-duracion">-</span></span>
+                <span class="rs-cond"><strong>Anticipación máxima</strong><span id="regla-anticipacion">-</span></span>
+                <span class="rs-cond"><strong>Capacidad</strong><span id="regla-capacidad">-</span></span>
+                <span class="rs-cond"><strong>Reservas seguidas</strong><span id="regla-consecutivas">-</span></span>
+                <span class="rs-cond"><strong>Por unidad al día</strong><span id="regla-max-reservas-dia">-</span></span>
+            </div>
+
+            <div class="leyenda">
+                <span class="leyenda-item"><span class="leyenda-color leyenda-disponible"></span>Disponible</span>
+                <span class="leyenda-item"><span class="leyenda-color leyenda-ocupado"></span>Reservado</span>
+                <span class="leyenda-item"><span class="leyenda-color leyenda-fuera"></span>Fuera de horario o pasado</span>
+                <span class="leyenda-item"><span class="leyenda-color leyenda-cerrado"></span>Cerrado ese día</span>
+                <span class="leyenda-item"><span class="leyenda-color leyenda-seleccionado"></span>Tu selección</span>
+            </div>
+
+            <div id="avisos-cierre" class="alert alert-warning py-2 mb-3 d-none" role="status" aria-live="polite"></div>
+
+            <div class="agenda-contenedor">
+                <div id="agenda" class="agenda"></div>
+            </div>
+            <p class="rs-ayuda-agenda">Haz clic en la hora de inicio y arrastra hacia abajo hasta la hora de término. Después puedes mover la selección o ajustar sus extremos.</p>
+        </section>
+
+        <div class="rs-espera" id="rsSinArea">
+            <strong>Primero elige un área</strong>
+            <span>Aquí verás su disponibilidad de la semana.</span>
+        </div>
+    </div>
+
+    <!-- ============================== 3. CONFIRMAR ============================== -->
+    <aside class="rs-lateral">
+        <section class="rs-card">
+            <h2><span class="rs-paso">3</span>Confirma tu reserva</h2>
+            <p class="rs-desc"></p>
+
+            <div class="mb-3">
+                {% if unidades|length == 1 %}
+                    {% for unidad in unidades %}
+                        <span class="rs-label">Unidad</span>
+                        <div class="rs-unidad">{{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}</div>
+                        <input type="hidden" id="unidad" name="unidad" value="{{ unidad.id }}">
+                    {% endfor %}
+                {% else %}
+                    <label for="unidad" class="rs-label">Unidad</label>
+                    <select id="unidad" name="unidad" class="form-select" required>
+                        <option value="">Selecciona una unidad</option>
+                        {% for unidad in unidades %}<option value="{{ unidad.id }}" {% if datos.unidad == unidad.id|stringformat:"s" %}selected{% endif %}>{{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}</option>{% endfor %}
+                    </select>
+                    {% if usuario_actual.rol == "Residente" %}<div class="form-text">Tu cuenta tiene más de una unidad; elige para cuál es la reserva.</div>{% endif %}
+                {% endif %}
+            </div>
+
+            <div id="reserva-seleccionada" class="mb-3">
+                <div class="rs-elegido mb-3">
+                    <span class="fecha" id="resumen-fecha">-</span>
+                    <span class="horas"><span id="resumen-inicio">-</span> a <span id="resumen-fin">-</span></span>
+                </div>
+                <span class="rs-label">Duración</span>
+                <div id="duracion-opciones" class="duracion-opciones">
+                    <button type="button" class="duracion-opcion" data-minutos="30">30 min</button>
+                    <button type="button" class="duracion-opcion" data-minutos="60">1 h</button>
+                    <button type="button" class="duracion-opcion" data-minutos="90">1,5 h</button>
+                    <button type="button" class="duracion-opcion" data-minutos="120">2 h</button>
+                    <button type="button" class="duracion-opcion" data-minutos="150">2,5 h</button>
+                    <button type="button" class="duracion-opcion" data-minutos="180">3 h</button>
+                    <button type="button" class="duracion-opcion" data-minutos="240">4 h</button>
+                    <button type="button" class="duracion-opcion" data-minutos="300">5 h</button>
+                    <button type="button" class="duracion-opcion" data-minutos="360">6 h</button>
+                </div>
+                <div id="mensaje-duracion" class="form-text mt-2"></div>
+            </div>
+            <div class="rs-sin-horario mb-3" id="rsSinHorario">Marca un horario en la agenda para continuar.</div>
+
+            <form method="post" id="form-reserva">
+                {% csrf_token %}
+                <input type="hidden" name="area_comun" id="area_comun_form">
+                <input type="hidden" name="unidad" id="unidad_form">
+                <input type="hidden" name="fecha_reserva" id="fecha_reserva">
+                <input type="hidden" name="fin_reserva" id="fin_reserva">
+
+                <div class="mb-3">
+                    <label for="cantidad_personas" class="rs-label">Personas que asistirán</label>
+                    <input type="number" id="cantidad_personas" name="cantidad_personas" class="form-control" min="1" max="1000" value="{{ datos.cantidad_personas|default:'1' }}" required>
+                    <small id="ayuda-capacidad" class="form-text">Se valida con la capacidad del área.</small>
+                </div>
+                <div class="mb-3">
+                    <label for="notas" class="rs-label">Notas <span class="rs-opcional">(opcional)</span></label>
+                    <textarea id="notas" name="notas" class="form-control" rows="2" maxlength="1000" placeholder="Ej.: cumpleaños familiar">{{ datos.notas|default:'' }}</textarea>
+                </div>
+                <div id="mensaje-formulario" class="mb-2"></div>
+                <div class="rs-confirmar">
+                    <a href="{% url 'reservaciones_lista' %}" class="rs-btn">Cancelar</a>
+                    <button type="submit" id="btn-confirmar" class="button">Confirmar reserva</button>
+                </div>
+            </form>
+        </section>
+
+        <section id="reglas-area" class="rs-card rs-reglas-uso" style="display:none;">
+            <h2>Reglas de uso del área</h2>
+            <p class="rs-desc">Al reservar te comprometes a respetarlas.</p>
+            <ul id="reglas-uso-lista"></ul>
+        </section>
+    </aside>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
 <script>
 document.addEventListener("DOMContentLoaded",function(){
 
@@ -1060,9 +599,8 @@ function renderizarAgenda(){
     }
 
     semanaTitulo.textContent=
-        formatearFechaCorta(dias[0])+
-        " - "+
-        formatearFecha(dias[6]);
+        "Semana del "+dias[0].getDate()+" al "+
+        dias[6].toLocaleDateString("es-CL",{day:"numeric",month:"long",year:"numeric"});
 
     const header=document.createElement("div");
 
@@ -1087,9 +625,8 @@ function renderizarAgenda(){
         const celda=document.createElement("div");
 
         celda.innerHTML=
-            nombresDias[indice]+
-            "<br>"+
-            formatearFechaCorta(dia);
+            '<span class="dia-nombre">'+nombresDias[indice]+'</span>'+
+            '<span class="dia-num">'+dia.getDate()+'</span>';
 
         if(fechaEsHoy(dia)){
             celda.classList.add(
@@ -1127,9 +664,10 @@ function renderizarAgenda(){
      * 11:30 - 12:00
      */
 
+    const rango=rangoAgenda();
     for(
-        let minutos=360;
-        minutos<1440;
+        let minutos=rango.inicio;
+        minutos<rango.fin;
         minutos+=30
     ){
 
@@ -1161,10 +699,9 @@ function renderizarAgenda(){
             ":"+
             String(minutoFin).padStart(2,"0");
 
-        etiqueta.textContent=
-            inicioTexto+
-            " - "+
-            finTexto;
+        etiqueta.textContent=inicioTexto;
+        etiqueta.title=inicioTexto+" - "+finTexto;
+        if(minutoInicio===30)etiqueta.classList.add("media");
 
         cuerpo.appendChild(etiqueta);
 
@@ -1256,6 +793,25 @@ function renderizarAgenda(){
     }
 
     agenda.appendChild(cuerpo);
+
+    // En pantallas angostas la agenda se desplaza de lado: se deja visible el día de hoy
+    const celdaHoy=header.querySelector(".agenda-dia-hoy");
+    if(celdaHoy){
+        agenda.parentElement.scrollLeft=Math.max(0,celdaHoy.offsetLeft-58);
+    }
+}
+
+// Solo se muestran las horas en que el área abre algún día (antes: siempre 06:00 a 24:00)
+function rangoAgenda(){
+    if(!horarios.length)return{inicio:360,fin:1440};
+    let inicio=1440,fin=0;
+    horarios.forEach(function(horario){
+        inicio=Math.min(inicio,convertirHoraMinutos(horario.hora_inicio));
+        fin=Math.max(fin,convertirHoraMinutos(horario.hora_fin));
+    });
+    inicio=Math.floor(inicio/30)*30;
+    fin=Math.min(1440,Math.ceil(fin/30)*30);
+    return fin>inicio?{inicio:inicio,fin:fin}:{inicio:360,fin:1440};
 }
 
 function bloqueEstaDentroHorario(
@@ -1657,9 +1213,7 @@ function actualizarSeleccion(){
         "block";
 
     resumenFecha.textContent=
-        formatearFecha(
-            fechaInicio
-        );
+        fechaInicio.toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"long"});
 
     resumenInicio.textContent=
         formatearHora(
@@ -1672,10 +1226,7 @@ function actualizarSeleccion(){
         );
 
     mensajeDuracion.textContent=
-        "Horario seleccionado: "+
-        formatearHora(fechaInicio)+
-        " - "+
-        formatearHora(fechaFin);
+        "";
 
     mensajeDuracion.className=
         "form-text mt-2 text-success";
@@ -2011,6 +1562,32 @@ document.getElementById(
 });
 
 
+// Las tarjetas de área solo eligen la opción del selector; la lógica sigue en su evento "change".
+document.addEventListener("DOMContentLoaded", function(){
+    const selector=document.getElementById("area_comun");
+    const tarjetas=document.querySelectorAll(".rs-area-op");
+    function marcar(){
+        tarjetas.forEach(function(t){
+            const activa=t.dataset.area===selector.value;
+            t.classList.toggle("activa",activa);
+            t.setAttribute("aria-checked",activa?"true":"false");
+        });
+    }
+    tarjetas.forEach(function(t){
+        t.addEventListener("click",function(){
+            if(selector.value===t.dataset.area)return;
+            selector.value=t.dataset.area;
+            selector.dispatchEvent(new Event("change"));
+        });
+    });
+    selector.addEventListener("change",marcar);
+    // Tras un error se conserva el área que se había elegido
+    if(selector.value)selector.dispatchEvent(new Event("change"));
+    marcar();
+    const errores=document.getElementById("rsErrores");
+    if(errores)errores.focus();
+});
+
 // Si se llega desde "Áreas comunes" (?area=ID), se deja esa área elegida.
 // Va en DOMContentLoaded porque ahí se conectan los eventos del selector.
 document.addEventListener("DOMContentLoaded", function(){
@@ -2022,5 +1599,4 @@ document.addEventListener("DOMContentLoaded", function(){
     }
 });
 </script>
-
 {% endblock %}

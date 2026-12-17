@@ -1,0 +1,77 @@
+<style>
+    /* ============================== Reservas: estilos comunes ============================== */
+    .rs-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+    .rs-head h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; }
+    .rs-head p { margin: 0; color: #64748b; }
+    .rs-volver { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #64748b; font-size: 13px; text-decoration: none; }
+    .rs-volver:hover { color: var(--cad-green); }
+    .rs-card { margin: 0 0 18px; padding: 20px 22px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
+    .rs-card > h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+    .rs-card > .rs-desc { margin: 0 0 16px; color: #64748b; font-size: 14px; }
+    .rs-paso { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #e8f5f1; color: var(--cad-green); font-size: 13px; font-weight: 700; flex: 0 0 auto; }
+    .rs-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #1f2937; }
+    .rs-opcional { color: #6b7280; font-weight: 400; }
+
+    /* Estados */
+    .rs-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .rs-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .rs-pill.aprobado { background: #e8f5f1; color: #0f6b58; }
+    .rs-pill.pendiente { background: #fef3c7; color: #a16207; }
+    .rs-pill.cancelado { background: #f1f5f9; color: #64748b; }
+    .rs-pill.rechazado { background: #fee2e2; color: #b91c1c; }
+    .rs-pill.completada { background: #eef2ff; color: #4338ca; }
+
+    /* ------------------------------------------------------------ lista */
+    .rs-tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 16px; border-radius: 10px; background: #eef1f4; }
+    .rs-tabs a { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 7px; color: #475569; font-size: 14px; font-weight: 600; text-decoration: none; }
+    .rs-tabs a.activo { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgb(15 23 42 / 12%); }
+    .rs-tabs .n { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #dde3ea; font-size: 12px; text-align: center; }
+    .rs-tabs a.activo .n { background: #e8f5f1; color: var(--cad-green); }
+    .rs-barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .rs-hoy { color: #64748b; font-size: 14px; margin-bottom: 16px; }
+    .rs-hoy strong { color: #0f172a; }
+    .rs-filtros { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 18px; padding: 14px 16px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
+    .rs-filtros > div { display: flex; flex-direction: column; gap: 4px; }
+    .rs-filtros label { font-size: 12px; font-weight: 600; color: #64748b; }
+    .rs-filtros .form-select, .rs-filtros .form-control { min-height: 38px; min-width: 150px; font-size: 14px; }
+    .rs-filtros .rs-limpiar { align-self: center; margin-top: 18px; color: #64748b; font-size: 13px; }
+    .rs-dia { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 8px; font-size: 14px; font-weight: 700; color: #334155; }
+    .rs-dia:first-of-type { margin-top: 4px; }
+    .rs-dia .rel { padding: 1px 8px; border-radius: 6px; background: var(--cad-green); color: #fff; font-size: 12px; }
+    .rs-dia .fecha::first-letter { text-transform: uppercase; }
+    .rs-items { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; overflow: hidden; }
+    .rs-item { display: grid; grid-template-columns: 110px minmax(0, 1.4fr) minmax(0, 1.2fr) auto auto; gap: 16px; align-items: center; padding: 14px 18px; border-top: 1px solid #eef1f4; }
+    .rs-item:first-child { border-top: 0; }
+    .rs-item.inactiva { background: #fafbfc; }
+    .rs-item.inactiva .rs-hora strong, .rs-item.inactiva .rs-area { color: #64748b; }
+    .rs-hora strong { display: block; font-size: 16px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+    .rs-hora span { color: #64748b; font-size: 12px; }
+    .rs-area { font-weight: 650; color: #0f172a; }
+    .rs-sub { display: block; color: #64748b; font-size: 13px; }
+    .rs-nota { display: block; margin-top: 4px; color: #475569; font-size: 13px; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rs-motivo { display: block; margin-top: 4px; color: #b91c1c; font-size: 13px; }
+    .rs-tuya { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 5px; background: #e8f5f1; color: var(--cad-green); font-size: 11px; font-weight: 700; vertical-align: 2px; }
+    .rs-acciones { display: flex; gap: 6px; justify-content: flex-end; }
+    .rs-btn { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid #d5dbe1; border-radius: 8px; background: #fff; color: #334155; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .rs-btn:hover { border-color: #94a3b8; color: #0f172a; }
+    .rs-btn.peligro { color: #b91c1c; border-color: #f3c4c4; }
+    .rs-btn.peligro:hover { background: #fef2f2; border-color: #e99a9a; }
+    .rs-vacio { padding: 44px 20px; border: 1px dashed #d5dbe1; border-radius: 12px; background: #fff; text-align: center; color: #64748b; }
+    .rs-vacio h2 { margin: 0 0 6px; font-size: 17px; color: #0f172a; }
+
+    @media (max-width: 991.98px) {
+        .rs-item { grid-template-columns: 84px minmax(0, 1fr) auto; grid-template-areas: "hora area estado" "hora unidad unidad" "acc acc acc"; row-gap: 6px; }
+        .rs-item .rs-hora { grid-area: hora; align-self: start; }
+        .rs-item .rs-col-area { grid-area: area; }
+        .rs-item .rs-col-unidad { grid-area: unidad; }
+        .rs-item .rs-col-estado { grid-area: estado; align-self: start; }
+        .rs-item .rs-acciones { grid-area: acc; justify-content: flex-start; padding-left: 100px; }
+        .rs-item .rs-acciones:empty { display: none; }
+    }
+    @media (max-width: 575.98px) {
+        .rs-item { grid-template-columns: 70px minmax(0, 1fr); grid-template-areas: "hora area" "hora unidad" "hora estado" "acc acc"; padding: 14px; }
+        .rs-item .rs-acciones { padding-left: 86px; }
+        .rs-filtros > div { flex: 1 1 140px; }
+        .rs-filtros .form-select, .rs-filtros .form-control { min-width: 0; width: 100%; }
+    }
+</style>

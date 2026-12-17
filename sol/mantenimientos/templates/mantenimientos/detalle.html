@@ -1,75 +1,124 @@
 {% extends "core/base.html" %}
 
-{% block title %}{{ elemento.nombre }} | Mantenimientos{% endblock %}
-{% block page_title %}{{ elemento.categoria }}{% endblock %}
+{% block title %}{{ elemento.nombre }} | Mantenciones{% endblock %}
+{% block page_title %}Mantenciones{% endblock %}
+{% block extra_css %}{% include "mantenimientos/_estilos.html" %}{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+<div class="mt-head">
     <div>
-        <a class="small text-secondary text-decoration-none" href="{% url 'mantenimientos:lista' %}">← Registro de mantenimientos</a>
-        <h1 class="h3 mt-2 mb-1">{{ elemento.nombre }}</h1>
-        <p class="text-secondary mb-0">{{ elemento.categoria }}{% if elemento.ubicacion %} · {{ elemento.ubicacion }}{% endif %} · {{ elemento.condominio.nombre }}</p>
+        <a class="mt-volver" href="{% url 'mantenimientos:lista' %}">‹ Mantenciones</a>
+        <h1>{{ elemento.nombre }} <span class="mt-pill {{ seguimiento.clase }}" style="vertical-align:middle;font-size:12px;">{{ seguimiento.texto }}</span></h1>
+        <p>{{ elemento.categoria }}{% if elemento.ubicacion %} · {{ elemento.ubicacion }}{% endif %} · {{ elemento.condominio.nombre }}</p>
     </div>
-    <a class="button button-secondary" href="{% url 'mantenimientos:editar_elemento' elemento.id %}">Editar equipo y contacto</a>
+    <div class="mt-acciones-head">
+        <a class="button button-secondary" href="{% url 'mantenimientos:editar_elemento' elemento.id %}">Editar equipo y contacto</a>
+        <a class="button" href="#registrar" id="mtBotonRegistrar">+ Registrar mantención</a>
+    </div>
 </div>
 
-<section class="card mb-4">
-    <h2 class="h5 mb-3">Contacto actual</h2>
-    <div class="row g-3">
-        <div class="col-md-4"><div class="text-secondary small">Empresa</div><div>{{ elemento.empresa_actual|default:"Sin empresa registrada" }}</div></div>
-        <div class="col-md-4"><div class="text-secondary small">Teléfono</div><div>{{ elemento.telefono_actual|default:"Sin teléfono registrado" }}</div></div>
-        <div class="col-md-4"><div class="text-secondary small">Correo</div><div>{{ elemento.correo_actual|default:"Sin correo registrado" }}</div></div>
-    </div>
-    {% if elemento.notas %}<p class="mt-3 mb-0">{{ elemento.notas|linebreaksbr }}</p>{% endif %}
-</section>
-
-<section class="card mb-4">
-    <h2 class="h5">Registrar mantenimiento</h2>
-    <p class="text-secondary">La empresa y el teléfono se proponen con los datos actuales; puedes cambiarlos para este servicio.</p>
-    {% if errores %}<div class="alert alert-danger">{% for error in errores %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
-    <form method="post" enctype="multipart/form-data">
-        {% csrf_token %}
-        <div class="row g-3">
-            <div class="col-md-4"><label class="form-label" for="fecha">Fecha del servicio o visita</label><input class="form-control" type="date" id="fecha" name="fecha" value="{{ datos.fecha|default:'' }}" required><div class="form-text">La fecha se mostrará como día/mes/año.</div></div>
-            <div class="col-md-4"><label class="form-label" for="area_comun">Área común afectada (opcional)</label><select class="form-select" id="area_comun" name="area_comun"><option value="">No bloquear un área</option>{% for area in areas_comunes %}<option value="{{ area.id }}" {% if datos.area_comun|stringformat:'s' == area.id|stringformat:'s' %}selected{% endif %}>{{ area.nombre }}</option>{% endfor %}</select><div class="form-text">Si eliges un área, se cerrará para reservas en la fecha del servicio.</div></div>
-            <div class="col-md-4"><label class="form-label" for="tipo_mantenimiento">Tipo de mantenimiento</label><select class="form-select" id="tipo_mantenimiento" name="tipo_mantenimiento" required><option value="">Selecciona un tipo</option>{% for valor, etiqueta in tipos_mantenimiento %}<option value="{{ valor }}" {% if datos.tipo_mantenimiento == valor %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}</select></div>
-            <div class="col-md-4"><label class="form-label" for="estado">Estado</label><select class="form-select" id="estado" name="estado">{% for valor, etiqueta in estados_mantenimiento %}<option value="{{ valor }}" {% if datos.estado == valor or not datos.estado and valor == 'programado' %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}</select></div>
-            <div class="col-md-4"><label class="form-label" for="empresa">Empresa que realizó el servicio</label><input class="form-control" id="empresa" name="empresa" maxlength="150" value="{{ datos.empresa|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label" for="telefono_empresa">Teléfono</label><input class="form-control" id="telefono_empresa" name="telefono_empresa" maxlength="40" value="{{ datos.telefono_empresa|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label" for="proximo_mantenimiento">Próximo mantenimiento (si lo indicaron)</label><input class="form-control" type="date" id="proximo_mantenimiento" name="proximo_mantenimiento" value="{{ datos.proximo_mantenimiento|default:'' }}"><div class="form-text">Puedes dejarlo vacío.</div></div>
-            <div class="col-12"><label class="form-label" for="descripcion">Mantenimiento previsto o trabajo realizado</label><textarea class="form-control" id="descripcion" name="descripcion" rows="3" required>{{ datos.descripcion|default:'' }}</textarea></div>
-            <div class="col-12"><label class="form-label" for="detalle_cierre">Detalle del trabajo realizado (al completar)</label><textarea class="form-control" id="detalle_cierre" name="detalle_cierre" rows="2">{{ datos.detalle_cierre|default:'' }}</textarea></div>
-            <div class="col-md-4"><label class="form-label" for="tipo_documento">Tipo de documento</label><select class="form-select" id="tipo_documento" name="tipo_documento">{% for valor, etiqueta in tipos_documento %}<option value="{{ valor }}" {% if datos.tipo_documento == valor %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}</select></div>
-            <div class="col-md-8"><label class="form-label" for="nombre_documento">Nombre para los archivos (opcional)</label><input class="form-control" id="nombre_documento" name="nombre_documento" maxlength="150" value="{{ datos.nombre_documento|default:'' }}" placeholder="Ej. Certificado de inspección anual"></div>
-            <div class="col-12"><label class="form-label" for="documentos">Boleta, certificado u otro documento</label><input class="form-control" type="file" id="documentos" name="documentos" accept=".pdf,.jpg,.jpeg,.png,.webp" multiple><div class="form-text">Puedes adjuntar hasta 10 archivos PDF o imágenes, de hasta 25 MB cada uno.</div></div>
-        </div>
-        <div class="mt-4"><button class="button" type="submit">Guardar mantenimiento</button></div>
-    </form>
-</section>
-
-<section aria-labelledby="historial-heading">
-    <h2 class="section-heading" id="historial-heading">Historial</h2>
-    {% for registro in registros %}
-        <article class="card mb-3">
-            <div class="d-flex flex-wrap justify-content-between gap-2">
-                <div><h3 class="h5 mb-1">{{ registro.fecha|date:"d/m/Y" }}</h3><span class="badge text-bg-primary">{{ registro.get_tipo_mantenimiento_display }}</span> <span class="badge text-bg-secondary">{{ registro.get_estado_display }}</span><div class="text-secondary">{{ registro.empresa|default:"Empresa no indicada" }}{% if registro.telefono_empresa %} · {{ registro.telefono_empresa }}{% endif %}</div>{% if registro.area_comun and registro.cierre_reserva_area.activo %}<div class="small mt-2"><span class="badge text-bg-warning">Cerrada para reservas: {{ registro.area_comun.nombre }} · {{ registro.fecha|date:"d/m/Y" }}</span></div>{% endif %}</div>
-                {% if registro.proximo_mantenimiento %}<div class="text-md-end"><div class="small text-secondary">Próximo mantenimiento</div><strong>{{ registro.proximo_mantenimiento|date:"d/m/Y" }}</strong></div>{% endif %}
+<div class="mt-ficha">
+    <div>
+        <!-- ============================== REGISTRAR ============================== -->
+        <details class="mt-card mt-registrar" id="registrar" {% if abrir_formulario %}open{% endif %}>
+            <summary><h2>Registrar mantención</h2><span class="mt-abrir">Abrir formulario ›</span></summary>
+            <p class="mt-desc" style="margin:-8px 0 14px;color:#64748b;font-size:14px;">La empresa y el teléfono se proponen con los datos actuales del equipo; puedes cambiarlos para este servicio.</p>
+            {% if errores %}
+            <div class="alert alert-danger mt-errores" role="alert" id="mtErrores" tabindex="-1">
+                <strong class="d-block mb-1">No se guardó la mantención. Revisa lo siguiente:</strong>
+                <ul class="mb-0 ps-3">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>
             </div>
-            <p class="mt-3 mb-2">{{ registro.descripcion|linebreaksbr }}</p>
-            {% if registro.detalle_cierre %}<div class="small text-secondary">Trabajo de cierre: {{ registro.detalle_cierre|linebreaksbr }}</div>{% endif %}
-            {% if registro.documentos.all %}
-                <div class="border-top pt-3 mt-3">
-                    <div class="small fw-semibold mb-2">Documentos adjuntos</div>
-                    <ul class="list-unstyled mb-0 d-flex flex-wrap gap-3">
-                        {% for documento in registro.documentos.all %}<li><a href="{% url 'mantenimientos:documento' documento.id %}">{{ documento.get_tipo_display }}{% if documento.nombre %}: {{ documento.nombre }}{% endif %}</a></li>{% endfor %}
-                    </ul>
-                </div>
             {% endif %}
-            <div class="small text-secondary mt-3">Registrado por {{ registro.creado_por|default:"usuario no disponible" }}</div>
-            {% if registro.estado != 'completado' %}<a class="btn btn-sm btn-outline-primary mt-2" href="{% url 'mantenimientos:editar_registro' registro.id %}">Editar mantenimiento</a>{% endif %}
-        </article>
-    {% empty %}
-        <div class="card text-secondary">Todavía no se han registrado servicios para este equipo.</div>
-    {% endfor %}
-</section>
+            <form method="post" enctype="multipart/form-data" class="mt-form">
+                {% csrf_token %}
+                {% include "mantenimientos/_campos_registro.html" with estados=estados_mantenimiento con_documentos=True %}
+                <div class="mt-acciones">
+                    <button class="button" type="submit">Guardar mantención</button>
+                </div>
+            </form>
+        </details>
+
+        <!-- ============================== HISTORIAL ============================== -->
+        <section aria-labelledby="historial-heading">
+            <h2 class="section-heading" id="historial-heading">Historial{% if registros %} <span class="text-secondary fw-normal" style="font-size:14px;">· {{ registros|length }} registro{{ registros|length|pluralize }}</span>{% endif %}</h2>
+            {% if registros %}
+            <ol class="mt-linea">
+                {% for registro in registros %}
+                <li class="mt-hito {{ registro.estado }}">
+                    <article class="mt-card">
+                        <div class="mt-hito-head">
+                            <div>
+                                <h3>{{ registro.fecha|date:"d/m/Y" }}</h3>
+                                <div class="proveedor">{{ registro.empresa|default:"Empresa no indicada" }}{% if registro.telefono_empresa %} · <a href="tel:{{ registro.telefono_empresa }}">{{ registro.telefono_empresa }}</a>{% endif %}</div>
+                            </div>
+                            <div class="etiquetas">
+                                <span class="mt-tag {{ registro.tipo_mantenimiento }}">{{ registro.get_tipo_mantenimiento_display }}</span>
+                                <span class="mt-tag {{ registro.estado }}">{{ registro.get_estado_display }}</span>
+                            </div>
+                        </div>
+                        <p>{{ registro.descripcion|linebreaksbr }}</p>
+                        {% if registro.area_comun and registro.cierre_reserva_area.activo %}<span class="mt-tag cierre">Cerrada para reservas: {{ registro.area_comun.nombre }} · {{ registro.fecha|date:"d/m/Y" }}</span>{% endif %}
+                        {% if registro.detalle_cierre %}<div class="cierre"><strong>Trabajo realizado</strong>{{ registro.detalle_cierre|linebreaksbr }}</div>{% endif %}
+                        {% if registro.proximo_mantenimiento %}<div class="proveedor mt-2">Próxima mantención indicada: <strong>{{ registro.proximo_mantenimiento|date:"d/m/Y" }}</strong></div>{% endif %}
+                        {% if registro.documentos.all %}
+                        <div class="mt-docs">
+                            {% for documento in registro.documentos.all %}
+                            <a class="mt-doc" href="{% url 'mantenimientos:documento' documento.id %}" title="Descargar">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 12v6m-3-3 3 3 3-3"/></svg>
+                                <span>{{ documento.get_tipo_display }}{% if documento.nombre %}: {{ documento.nombre }}{% endif %}</span>
+                            </a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        <div class="mt-hito-pie">
+                            <span>Registrado por {{ registro.creado_por|default:"usuario no disponible" }}</span>
+                            {% if registro.estado != 'completado' %}<a href="{% url 'mantenimientos:editar_registro' registro.id %}">Editar o completar ›</a>{% endif %}
+                        </div>
+                    </article>
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
+            <div class="mt-vacio"><h2>Todavía no hay mantenciones registradas</h2><p class="mb-0">Registra la primera con el formulario de arriba.</p></div>
+            {% endif %}
+        </section>
+    </div>
+
+    <aside class="mt-lateral">
+        <section class="mt-card">
+            <h2 class="mb-3">Resumen</h2>
+            <div class="mt-resumen">
+                <div><small>Próxima mantención</small><strong>{% if proximo %}{{ proximo|date:"d/m/Y" }}{% else %}Sin fecha indicada{% endif %}</strong></div>
+                <div><small>Último servicio completado</small><strong>{% if ultimo_completado %}{{ ultimo_completado.fecha|date:"d/m/Y" }}{% else %}—{% endif %}</strong></div>
+                <div><small>Pendientes (programadas o en curso)</small><strong>{{ pendientes }}</strong></div>
+            </div>
+        </section>
+        <section class="mt-card">
+            <h2 class="mb-3">Proveedor actual</h2>
+            <dl class="mt-contacto mb-0">
+                <dt>Empresa</dt><dd>{{ elemento.empresa_actual|default:"Sin empresa registrada" }}</dd>
+                <dt>Teléfono</dt><dd>{% if elemento.telefono_actual %}<a href="tel:{{ elemento.telefono_actual }}">{{ elemento.telefono_actual }}</a>{% else %}Sin teléfono registrado{% endif %}</dd>
+                <dt>Correo</dt><dd>{% if elemento.correo_actual %}<a href="mailto:{{ elemento.correo_actual }}">{{ elemento.correo_actual }}</a>{% else %}Sin correo registrado{% endif %}</dd>
+            </dl>
+            {% if elemento.notas %}<div class="mt-3 pt-3 border-top" style="font-size:14px;"><small class="d-block text-secondary fw-semibold mb-1">Notas</small>{{ elemento.notas|linebreaksbr }}</div>{% endif %}
+        </section>
+    </aside>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    // "Registrar mantención" abre el formulario y lleva hasta él
+    var formulario = document.getElementById("registrar");
+    document.getElementById("mtBotonRegistrar").addEventListener("click", function (e) {
+        e.preventDefault();
+        formulario.open = true;
+        formulario.scrollIntoView({ behavior: "smooth", block: "start" });
+        setTimeout(function () { var f = document.getElementById("fecha"); if (f && !f.value) f.focus({ preventScroll: true }); }, 350);
+    });
+    var errores = document.getElementById("mtErrores");
+    if (errores) { errores.focus(); errores.scrollIntoView({ block: "center" }); }
+})();
+</script>
 {% endblock %}

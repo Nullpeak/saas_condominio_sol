@@ -27,6 +27,7 @@ elige) y distribucion_valor (JSON anterior si hubo un error).
     .dist-formato-aviso.visible { display: block; }
 
     .dist-check { display: flex; gap: 11px; align-items: flex-start; margin: 0; padding: 12px 14px; border: 1.5px solid var(--dist-line); border-radius: 10px; background: var(--dist-bg); cursor: pointer; }
+    .dist-check[hidden] { display: none; }
     .dist-check + .dist-panel, .dist-panel + .dist-check, .dist-check + .dist-check { margin-top: 10px; }
     .dist-check input { width: 18px !important; height: 18px; margin-top: 2px !important; flex: 0 0 auto; }
     .dist-check strong { display: block; font-size: 14px; }
@@ -102,10 +103,10 @@ elige) y distribucion_valor (JSON anterior si hubo un error).
         <p class="dist-titulo">¿Hay casos especiales?</p>
         <p class="dist-ayuda">Configúralos ahora para no crear unidades que no existen.</p>
 
-        <label class="dist-check"><input type="checkbox" id="distChkSub"><span><strong>Algunos edificios tienen subterráneo</strong><small>Marca cuáles tienen y cuántos estacionamientos hay en cada uno.</small></span></label>
+        <label class="dist-check"><input type="checkbox" id="distChkSub"><span><strong data-uno="El edificio tiene subterráneo">Algunos edificios tienen subterráneo</strong><small data-uno="Indica cuántos estacionamientos tiene.">Marca cuáles tienen y cuántos estacionamientos hay en cada uno.</small></span></label>
         <div class="dist-panel" id="distPanelSub"></div>
 
-        <label class="dist-check"><input type="checkbox" id="distChkPisos"><span><strong>Hay pisos con menos unidades</strong><small>Por ejemplo, el primer piso tiene el aseo y la escalera, o el último piso es más chico. Se aplica a todos los edificios{% if formato_fijo %} nuevos{% endif %}.</small></span></label>
+        <label class="dist-check"><input type="checkbox" id="distChkPisos"><span><strong>Hay pisos con menos unidades</strong><small data-uno="Por ejemplo, el primer piso tiene el aseo y la escalera, o el último piso es más chico.">Por ejemplo, el primer piso tiene el aseo y la escalera, o el último piso es más chico. Se aplica a todos los edificios{% if formato_fijo %} nuevos{% endif %}.</small></span></label>
         <div class="dist-panel" id="distPanelPisos"></div>
 
         <label class="dist-check"><input type="checkbox" id="distChkEd"><span><strong>Algunos edificios son distintos</strong><small>Otra altura, otra cantidad de viviendas por piso o sus propias unidades omitidas.</small></span></label>
@@ -187,10 +188,13 @@ elige) y distribucion_valor (JSON anterior si hubo un error).
     function contar(p, v, omit) { var t = p * v; Object.keys(omit).forEach(function (k) { t -= omit[k].length; }); return t; }
     function copia(o) { return JSON.parse(JSON.stringify(o || {})); }
 
+    // "Algunos edificios son distintos" solo aplica cuando se crean dos o más
+    function usaEd(b) { return st.ed && b.e > 1; }
+
     // Config efectiva de un edificio (la que se va a crear)
     function conf(n, b) {
         var e = edificio(n);
-        if (st.ed && e.distinto && e.pisos && e.viv) {
+        if (usaEd(b) && e.distinto && e.pisos && e.viv) {
             return { p: e.pisos, v: e.viv, omit: limpiar(e.omit, e.pisos, e.viv) };
         }
         return { p: b.p, v: b.v, omit: st.pisos ? limpiar(st.omit, b.p, b.v) : {} };
@@ -257,13 +261,14 @@ elige) y distribucion_valor (JSON anterior si hubo un error).
         var acc = document.createElement("div"); acc.className = "dist-fila";
         var todos = document.createElement("button"); todos.type = "button"; todos.className = "dist-link"; todos.textContent = "Marcar todos";
         todos.addEventListener("click", function () { for (var n = 1; n <= b.e; n++) edificio(n).subt = true; pintar(); });
-        acc.appendChild(todos); c.appendChild(acc);
+        acc.appendChild(todos);
+        if (b.e > 1) c.appendChild(acc);
     }
     function pintarPisos(b) {
         var c = panel.pisos; c.innerHTML = "";
         leyenda(c);
         var nota = document.createElement("p"); nota.className = "dist-ayuda"; nota.style.margin = "0 0 6px";
-        nota.textContent = "Numeración de ejemplo del " + nombreEd(1) + ". Aplica a todos los edificios que no marques como distintos.";
+        nota.textContent = "Numeración de ejemplo del " + nombreEd(1) + "." + (b.e > 1 ? " Aplica a todos los edificios que no marques como distintos." : "");
         c.appendChild(nota);
         grilla(c, 1, b.p, b.v, st.omit, pintar);
     }
@@ -314,7 +319,7 @@ elige) y distribucion_valor (JSON anterior si hubo un error).
                 var e = edificio(n);
                 var d = {};
                 if (st.sub && e.subt) { d.subterraneo = true; d.estacionamientos = entero(e.est); }
-                if (st.ed && e.distinto) { d.distinto = true; d.pisos = e.pisos; d.viviendas = e.viv; d.omitidas = limpiar(e.omit, e.pisos, e.viv); }
+                if (usaEd(b) && e.distinto) { d.distinto = true; d.pisos = e.pisos; d.viviendas = e.viv; d.omitidas = limpiar(e.omit, e.pisos, e.viv); }
                 if (Object.keys(d).length) out.edificios[desde + n - 1] = d;
             }
         }
@@ -349,7 +354,7 @@ elige) y distribucion_valor (JSON anterior si hubo un error).
     // Con más de 9 viviendas por piso (en cualquier edificio) no se permite 1-32
     function revisarFormato(b) {
         var max = b.v;
-        if (st.ed) for (var n = 1; n <= b.e; n++) { var e = edificio(n); if (e.distinto && e.viv) max = Math.max(max, e.viv); }
+        if (usaEd(b)) for (var n = 1; n <= b.e; n++) { var e = edificio(n); if (e.distinto && e.viv) max = Math.max(max, e.viv); }
         if (formatoFijo) {
             // El formato no se puede cambiar: solo se avisa si no admite tantas viviendas
             var corto = ["compacto", "letra_corto"].indexOf(formatoFijo) !== -1;
@@ -369,17 +374,28 @@ elige) y distribucion_valor (JSON anterior si hubo un error).
         }
     }
 
+    // Textos en singular cuando hay un solo edificio (data-uno guarda la versión singular)
+    function textosSegunCantidad(unico) {
+        raiz.querySelectorAll("[data-uno]").forEach(function (el) {
+            if (!el.dataset.varios) el.dataset.varios = el.textContent;
+            el.textContent = unico ? el.dataset.uno : el.dataset.varios;
+        });
+    }
+
     function pintar() {
         var b = base();
+        var unico = b.e === 1;
         revisarFormato(b);
+        textosSegunCantidad(unico);
+        chk.ed.closest(".dist-check").hidden = unico;
         ["sub", "pisos", "ed"].forEach(function (k) {
             chk[k].checked = !!st[k];
-            panel[k].classList.toggle("visible", !!st[k] && baseValida(b));
+            panel[k].classList.toggle("visible", !!st[k] && baseValida(b) && !(k === "ed" && unico));
         });
         if (baseValida(b)) {
             if (st.sub) pintarSub(b);
             if (st.pisos) { st.omit = limpiar(st.omit, b.p, b.v); pintarPisos(b); }
-            if (st.ed) pintarEd(b);
+            if (usaEd(b)) pintarEd(b);
         }
         guardar(b);
     }

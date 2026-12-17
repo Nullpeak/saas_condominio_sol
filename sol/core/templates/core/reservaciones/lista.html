@@ -2,136 +2,154 @@
 
 {% block title %}Reservas | Comunidad al Día{% endblock %}
 {% block page_title %}Reservas{% endblock %}
+{% block extra_css %}{% include "core/reservaciones/_estilos.html" %}{% endblock %}
 
 {% block content %}
-<section class="card-custom">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div>
-            <h2 class="h4 mb-1">{% if usuario_actual.rol == "Residente" %}Mis reservas{% else %}Reservas del condominio{% endif %}</h2>
-            <p class="text-muted mb-0">Consulta próximas reservas y revisa el historial, incluidas las ya realizadas o canceladas.</p>
-        </div>
-        {% if usuario_actual.condominio_id %}
-            <a href="{% url 'reservacion_crear' %}" class="button">+ Nueva reserva</a>
+<div class="rs-head">
+    <div>
+        <h1>{% if usuario_actual.rol == "Residente" %}Mis reservas{% else %}Reservas del condominio{% endif %}</h1>
+        <p>{% if usuario_actual.rol == "Residente" %}Tus reservas de quinchos, salas y otras áreas comunes.{% else %}Próximas reservas de las áreas comunes e historial de las realizadas o canceladas.{% endif %}</p>
+    </div>
+    {% if usuario_actual.condominio_id %}<a href="{% url 'reservacion_crear' %}" class="button">+ Nueva reserva</a>{% endif %}
+</div>
+
+<div class="rs-barra">
+    <nav class="rs-tabs" aria-label="Ver reservas">
+        <a href="?filtro=proximas" class="{% if filtro == 'proximas' %}activo{% endif %}" {% if filtro == 'proximas' %}aria-current="page"{% endif %}>Próximas <span class="n">{{ total_proximas }}</span></a>
+        <a href="?filtro=historial" class="{% if filtro == 'historial' %}activo{% endif %}" {% if filtro == 'historial' %}aria-current="page"{% endif %}>Historial <span class="n">{{ total_historial }}</span></a>
+    </nav>
+    {% if filtro == "proximas" and total_proximas %}<div class="rs-hoy">{% if total_hoy %}<strong>{{ total_hoy }}</strong> reserva{{ total_hoy|pluralize }} para hoy{% else %}Sin reservas para hoy{% endif %}</div>{% endif %}
+</div>
+
+{% if puede_gestionar_reservas %}
+<form method="get" class="rs-filtros" id="rsFiltros">
+    <input type="hidden" name="filtro" value="{{ filtro }}">
+    {% if condominios_filtro|length > 1 %}
+    <div>
+        <label for="reserva-condominio">Condominio</label>
+        <select class="form-select" id="reserva-condominio" name="condominio">
+            <option value="">Todos</option>
+            {% for condominio in condominios_filtro %}<option value="{{ condominio.pk }}" {% if condominio_filtro == condominio.pk|stringformat:"s" %}selected{% endif %}>{{ condominio.nombre }}</option>{% endfor %}
+        </select>
+    </div>
+    {% endif %}
+    <div>
+        <label for="reserva-area">Área común</label>
+        <select class="form-select" id="reserva-area" name="area">
+            <option value="">Todas las áreas</option>
+            {% for area in areas_filtro %}<option value="{{ area.pk }}" {% if area_filtro == area.pk|stringformat:"s" %}selected{% endif %}>{% if condominios_filtro|length > 1 %}{{ area.condominio.nombre }} · {% endif %}{{ area.nombre }}</option>{% endfor %}
+        </select>
+    </div>
+    <div>
+        <label for="reserva-estado">Estado</label>
+        <select class="form-select" id="reserva-estado" name="estado">
+            <option value="">Todos</option>
+            {% for valor, etiqueta in estados_reserva %}<option value="{{ valor }}" {% if estado_filtro == valor %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+        </select>
+    </div>
+    <div>
+        <label for="reserva-desde">Desde</label>
+        <input class="form-control" id="reserva-desde" type="date" name="desde" value="{{ desde }}">
+    </div>
+    <div>
+        <label for="reserva-hasta">Hasta</label>
+        <input class="form-control" id="reserva-hasta" type="date" name="hasta" value="{{ hasta }}">
+    </div>
+    <noscript><button class="button" type="submit">Aplicar</button></noscript>
+    {% if hay_filtros %}<a class="rs-limpiar" href="?filtro={{ filtro }}">Quitar filtros</a>{% endif %}
+</form>
+{% endif %}
+
+{% if reservaciones %}
+    {% for reservacion in reservaciones %}
+        {% ifchanged reservacion.dia %}
+            {% if not forloop.first %}</div>{% endif %}
+            <h2 class="rs-dia">{% if reservacion.dia_relativo %}<span class="rel">{{ reservacion.dia_relativo }}</span>{% endif %}<span class="fecha">{{ reservacion.dia|date:"l j \d\e F" }}{% if reservacion.dia.year != ahora.year %} de {{ reservacion.dia.year }}{% endif %}</span></h2>
+            <div class="rs-items">
+        {% endifchanged %}
+        <article class="rs-item {% if reservacion.estado != 'aprobado' and reservacion.estado != 'pendiente' %}inactiva{% endif %}">
+            <div class="rs-hora">
+                <strong>{{ reservacion.fecha_reserva|date:"H:i" }}</strong>
+                <span>a {{ reservacion.fin_reserva|date:"H:i" }}{% if reservacion.duracion_texto %} · {{ reservacion.duracion_texto }}{% endif %}</span>
+            </div>
+            <div class="rs-col-area">
+                <span class="rs-area">{{ reservacion.area_comun.nombre|default:reservacion.get_tipo_reserva_display }}</span>{% if reservacion.es_mia and puede_gestionar_reservas %}<span class="rs-tuya">Tuya</span>{% endif %}
+                {% if reservacion.tipo_reserva == "area_comun" %}<span class="rs-sub">{{ reservacion.cantidad_personas }} persona{{ reservacion.cantidad_personas|pluralize }}</span>{% endif %}
+                {% if reservacion.notas %}<span class="rs-nota" title="{{ reservacion.notas }}">“{{ reservacion.notas }}”</span>{% endif %}
+            </div>
+            <div class="rs-col-unidad">
+                <span class="rs-sub" style="color:#334155;">{{ reservacion.unidad.edificio.nombre }} · Unidad {{ reservacion.unidad.numero_unidad }}</span>
+                {% if puede_gestionar_reservas %}<span class="rs-sub">{{ reservacion.usuario }}{% if condominios_filtro|length > 1 %} · {{ reservacion.unidad.edificio.condominio.nombre }}{% endif %}</span>{% endif %}
+                {% if reservacion.estado == "cancelado" and reservacion.motivo_cancelacion %}<span class="rs-motivo">Motivo: {{ reservacion.motivo_cancelacion }}</span>{% endif %}
+            </div>
+            <div class="rs-col-estado"><span class="rs-pill {{ reservacion.estado }}">{{ reservacion.get_estado_display }}</span></div>
+            <div class="rs-acciones">{% if reservacion.puede_editar %}<a class="rs-btn" href="{% url 'reservacion_editar' reservacion.id %}">Editar</a>{% endif %}{% if reservacion.puede_cancelar %}<button type="button" class="rs-btn peligro" data-bs-toggle="modal" data-bs-target="#rsCancelar" data-url="{% url 'reservacion_cancelar' reservacion.id %}" data-resumen="{{ reservacion.area_comun.nombre|default:reservacion.get_tipo_reserva_display }} · {{ reservacion.dia|date:'l j \d\e F' }}, {{ reservacion.fecha_reserva|date:'H:i' }} a {{ reservacion.fin_reserva|date:'H:i' }} · {{ reservacion.unidad.edificio.nombre }}, unidad {{ reservacion.unidad.numero_unidad }}" data-propia="{% if reservacion.es_mia %}1{% endif %}">Cancelar</button>{% endif %}</div>
+        </article>
+        {% if forloop.last %}</div>{% endif %}
+    {% endfor %}
+    <div class="mt-3">{% include "core/_paginacion.html" %}</div>
+{% else %}
+    <div class="rs-vacio">
+        {% if hay_filtros %}
+            <h2>Ninguna reserva coincide con los filtros</h2>
+            <p class="mb-0"><a href="?filtro={{ filtro }}">Quitar filtros</a></p>
+        {% elif filtro == "proximas" %}
+            <h2>No hay reservas próximas</h2>
+            <p class="mb-3">{% if usuario_actual.rol == "Residente" %}Cuando reserves un área común aparecerá aquí.{% else %}Cuando los residentes reserven un área común aparecerán aquí.{% endif %}</p>
+            {% if usuario_actual.condominio_id %}<a href="{% url 'reservacion_crear' %}" class="button">+ Nueva reserva</a>{% endif %}
+        {% else %}
+            <h2>El historial está vacío</h2>
+            <p class="mb-0">Aquí quedarán las reservas realizadas, canceladas o rechazadas.</p>
         {% endif %}
     </div>
+{% endif %}
 
-    {% if puede_gestionar_reservas %}
-        <form method="get" class="row g-3 align-items-end mb-4">
-            <input type="hidden" name="filtro" value="{{ filtro }}">
-            {% if condominios_filtro|length > 1 %}
-            <div class="col-sm-6 col-lg-3">
-                <label class="form-label" for="reserva-condominio">Condominio</label>
-                <select class="form-select" id="reserva-condominio" name="condominio">
-                    <option value="">Todos mis condominios</option>
-                    {% for condominio in condominios_filtro %}<option value="{{ condominio.pk }}" {% if condominio_filtro == condominio.pk|stringformat:"s" %}selected{% endif %}>{{ condominio.nombre }}</option>{% endfor %}
-                </select>
+<!-- Confirmación de cancelación: un solo diálogo para todas las reservas -->
+<div class="modal fade" id="rsCancelar" tabindex="-1" aria-labelledby="rsCancelarTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" class="modal-content" id="rsCancelarForm">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="rsCancelarTitulo">Cancelar reserva</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
-            {% endif %}
-            <div class="col-sm-6 col-lg-3">
-                <label class="form-label" for="reserva-area">Área común</label>
-                <select class="form-select" id="reserva-area" name="area">
-                    <option value="">Todas las áreas</option>
-                    {% for area in areas_filtro %}
-                        <option value="{{ area.pk }}" {% if area_filtro == area.pk|stringformat:"s" %}selected{% endif %}>{{ area.condominio.nombre }} · {{ area.nombre }}</option>
-                    {% endfor %}
-                </select>
+            <div class="modal-body">
+                <p class="mb-3" id="rsCancelarResumen" style="font-weight:600;"></p>
+                <label class="rs-label" for="rsMotivo">Motivo de cancelación</label>
+                <textarea class="form-control" id="rsMotivo" name="motivo_cancelacion" rows="3" maxlength="1000" required placeholder="Ej.: cambio de planes, el área se usará para una mantención…"></textarea>
+                <div class="form-text" id="rsCancelarAviso">Quedará en el historial{% if puede_gestionar_reservas %} y se le notificará al residente{% endif %}.</div>
             </div>
-            <div class="col-sm-6 col-lg-2">
-                <label class="form-label" for="reserva-estado">Estado</label>
-                <select class="form-select" id="reserva-estado" name="estado">
-                    <option value="">Todos</option>
-                    {% for valor, etiqueta in estados_reserva %}
-                        <option value="{{ valor }}" {% if estado_filtro == valor %}selected{% endif %}>{{ etiqueta }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-sm-6 col-lg-2">
-                <label class="form-label" for="reserva-desde">Desde</label>
-                <input class="form-control" id="reserva-desde" type="date" name="desde" value="{{ desde }}">
-            </div>
-            <div class="col-sm-6 col-lg-2">
-                <label class="form-label" for="reserva-hasta">Hasta</label>
-                <input class="form-control" id="reserva-hasta" type="date" name="hasta" value="{{ hasta }}">
-            </div>
-            <div class="col-12 d-flex gap-2">
-                <button class="button" type="submit">Aplicar filtros</button>
-                <a class="btn btn-outline-secondary" href="?filtro={{ filtro }}">Limpiar</a>
+            <div class="modal-footer">
+                <button type="button" class="rs-btn" data-bs-dismiss="modal">Volver</button>
+                <button type="submit" class="btn btn-danger">Cancelar reserva</button>
             </div>
         </form>
-    {% endif %}
-
-    <div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Filtrar reservas">
-        <a class="btn btn-sm {% if filtro == 'proximas' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="?filtro=proximas">Próximas <span class="badge text-bg-light">{{ total_proximas }}</span></a>
-        <a class="btn btn-sm {% if filtro == 'historial' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="?filtro=historial">Historial <span class="badge text-bg-light">{{ total_historial }}</span></a>
     </div>
+</div>
+{% endblock %}
 
-    {% if reservaciones %}
-        <div class="table-responsive">
-            <table class="table table-hover align-middle">
-                <thead>
-                    <tr>
-                        <th>Área</th>
-                        {% if puede_gestionar_reservas %}<th>Condominio</th>{% endif %}
-                        <th>Unidad</th>
-                        <th>Fecha</th>
-                        <th>Horario</th>
-                        <th>Estado</th>
-                        <th class="text-end">Acciones</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for reservacion in reservaciones %}
-                        <tr>
-                            <td>
-                                <div class="fw-semibold">{{ reservacion.area_comun.nombre|default:reservacion.get_tipo_reserva_display }}</div>
-                                {% if reservacion.es_mia %}<small class="text-muted">Tu reserva</small>{% endif %}
-                                {% if reservacion.tipo_reserva == "area_comun" %}<small class="d-block text-muted">{{ reservacion.cantidad_personas }} persona{% if reservacion.cantidad_personas != 1 %}s{% endif %}</small>{% endif %}
-                            </td>
-                            {% if puede_gestionar_reservas %}<td>{{ reservacion.unidad.edificio.condominio.nombre }}</td>{% endif %}
-                            <td>{{ reservacion.unidad.edificio.nombre }} · Unidad {{ reservacion.unidad.numero_unidad }}</td>
-                            <td>{{ reservacion.fecha_reserva|date:"d/m/Y" }}</td>
-                            <td>{{ reservacion.fecha_reserva|date:"H:i" }}–{{ reservacion.fin_reserva|date:"H:i" }}</td>
-                            <td>
-                                {% if reservacion.estado == "aprobado" %}
-                                    <span class="badge text-bg-success">{{ reservacion.get_estado_display }}</span>
-                                {% elif reservacion.estado == "pendiente" %}
-                                    <span class="badge text-bg-warning">{{ reservacion.get_estado_display }}</span>
-                                {% elif reservacion.estado == "cancelado" %}
-                                    <span class="badge text-bg-secondary">{{ reservacion.get_estado_display }}</span>
-                                    {% if reservacion.motivo_cancelacion %}<small class="d-block text-danger mt-1">Motivo: {{ reservacion.motivo_cancelacion }}</small>{% endif %}
-                                {% elif reservacion.estado == "rechazado" %}
-                                    <span class="badge text-bg-danger">{{ reservacion.get_estado_display }}</span>
-                                {% else %}
-                                    <span class="badge text-bg-light">{{ reservacion.get_estado_display }}</span>
-                                {% endif %}
-                                {% if reservacion.fin_reserva and reservacion.fin_reserva < ahora %}<small class="d-block text-muted">Realizada</small>{% endif %}
-                            </td>
-                            <td class="text-end">
-                                {% if reservacion.puede_editar %}<a class="btn btn-sm btn-outline-secondary mb-1" href="{% url 'reservacion_editar' reservacion.id %}">Editar</a>{% endif %}
-                                {% if reservacion.puede_cancelar %}
-                                    <form method="post" action="{% url 'reservacion_cancelar' reservacion.id %}" class="d-inline-flex flex-column align-items-end gap-1"
-                                          data-confirm-title="Cancelar reserva" data-confirm="Se cancelará esta reserva y se notificará el motivo al residente."
-                                          data-confirm-label="Cancelar reserva" data-confirm-tone="danger">
-                                        {% csrf_token %}
-                                        <label class="visually-hidden" for="motivo-{{ reservacion.id }}">Motivo de cancelación</label>
-                                        <input class="form-control form-control-sm" id="motivo-{{ reservacion.id }}" name="motivo_cancelacion" maxlength="1000" required placeholder="Motivo de cancelación" style="max-width: 220px">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">Cancelar</button>
-                                    </form>
-                                {% else %}
-                                    <span class="text-muted small">—</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% include "core/_paginacion.html" %}
-    {% else %}
-        <div class="text-center py-5">
-            <h3 class="h5 mt-3">No hay reservas en esta sección</h3>
-            <p class="text-muted mb-0">Prueba otro filtro o crea una nueva reserva.</p>
-        </div>
-    {% endif %}
-</section>
+{% block extra_js %}
+<script>
+(function () {
+    // Filtros: se aplican al cambiar cualquier campo
+    var filtros = document.getElementById("rsFiltros");
+    if (filtros) {
+        filtros.addEventListener("change", function () { filtros.submit(); });
+    }
+    // Diálogo de cancelación
+    var modal = document.getElementById("rsCancelar");
+    modal.addEventListener("show.bs.modal", function (e) {
+        var boton = e.relatedTarget;
+        document.getElementById("rsCancelarForm").action = boton.dataset.url;
+        document.getElementById("rsCancelarResumen").textContent = boton.dataset.resumen;
+        document.getElementById("rsMotivo").value = "";
+        {% if puede_gestionar_reservas %}
+        document.getElementById("rsCancelarAviso").textContent = boton.dataset.propia
+            ? "Quedará en el historial."
+            : "Quedará en el historial y se le notificará al residente.";
+        {% endif %}
+    });
+    modal.addEventListener("shown.bs.modal", function () { document.getElementById("rsMotivo").focus(); });
+})();
+</script>
 {% endblock %}

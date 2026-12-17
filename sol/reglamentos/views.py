@@ -1,3 +1,4 @@
+import os
 import mimetypes
 
 from django.contrib import messages
@@ -178,7 +179,18 @@ def editar(request, condominio_id):
         "errores": errores,
         "siguiente": (vigente.numero + 1) if vigente else 1,
         "titulo": f"Reglas del {edificio.nombre}" if edificio else "Reglamento de copropiedad",
+        "plantilla": None if edificio else plantilla_base(condominio),
     })
+
+
+def plantilla_base(condominio):
+    """Reglamento interno de convivencia de ejemplo, listo para adaptar (reglamentos/reglamento_base.txt)."""
+    ruta = os.path.join(os.path.dirname(__file__), "reglamento_base.txt")
+    try:
+        with open(ruta, encoding="utf-8") as archivo:
+            return archivo.read().replace("{condominio}", condominio.nombre).strip()
+    except OSError:
+        return None
 
 
 @login_required

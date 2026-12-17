@@ -64,3 +64,39 @@ class CrearAnuncioResidenteTests(TestCase):
         self.assertRedirects(respuesta, reverse("anuncios:lista"))
         anuncio = AnuncioResidente.objects.get(titulo="Aviso de prueba")
         self.assertEqual(anuncio.unidad_id, self.unidad_una.pk)
+
+
+class PuntoAnunciosNuevosTests(TestCase):
+    """El punto del menú se apaga al ver los anuncios y no cuenta los que la persona no puede ver."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .models import AnuncioOficial
+        ciudad = Ciudad.objects.create(nombre="Arica")
+        cls.condominio = Condominio.objects.create(nombre="Sol", direccion="x", ciudad=ciudad, edificios=2)
+        uno, dos = cls.condominio.edificios_set.order_by("numero")
+        unidad = Unidad.objects.create(edificio=uno, piso=1, posicion=1, numero_unidad="101")
+        User = get_user_model()
+        cls.admin = Usuario.objects.create(user=User.objects.create_user("adm", password="x-segura-123"), condominio=cls.condominio,
+                                           nombre="A", apellido="B", email="adm@x.cl", rol=Usuario.Rol.ADMINISTRADOR)
+        cls.residente = Usuario.objects.create(user=User.objects.create_user("res", password="x-segura-123"), condominio=cls.condominio,
+                                               nombre="R", apellido="S", email="res@x.cl", rol=Usuario.Rol.RESIDENTE)
+        unidad.dueno = cls.residente
+        unidad.save(update_fields=["dueno"])
+        crear = lambda titulo, **extra: AnuncioOficial.objects.create(condominio=cls.condominio, autor=cls.admin, titulo=titulo, descripcion="x", **extra)
+        crear("Publicado para todos")
+        crear("Borrador", estado=AnuncioOficial.Estado.BORRADOR)
+        crear("Archivado", estado=AnuncioOficial.Estado.ARCHIVADO)
+        otro = crear("Solo edificio 2", alcance=AnuncioOficial.Alcance.EDIFICIOS)
+        otro.edificios.set([dos])
+
+    def punto(self):
+        return self.client.get(reverse("anuncios:lista") + "?tipo=residentes").context["anuncios_nuevos"]
+
+    def test_punto_se_apaga_tras_ver_anuncios(self):
+        self.client.force_login(self.residente.user)
+        respuesta = self.client.get(reverse("inicio"))
+        self.assertTrue(respuesta.context["anuncios_nuevos"])
+        self.client.get(reverse("anuncios:lista"))
+        # Borradores, archivados y anuncios de otro edificio no deben mantener el punto encendido
+        self.assertFalse(self.punto())

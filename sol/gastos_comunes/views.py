@@ -33,6 +33,7 @@ from .forms import ItemGastoForm, PagoForm, PeriodoForm
 from .models import ItemGasto, LecturaMedidor, Liquidacion, MercadoPagoConexion, MercadoPagoIntentoOAuth, PagoOnline, PagoRegistrado, Periodo, WebpayConexion
 from .services import (
     calcular_periodo,
+    esta_en_mora,
     movimientos_cartola,
     publicar_periodo,
     resumen_mora,
@@ -646,10 +647,7 @@ def boleta_unidad(request, periodo_id, unidad_id):
     liquidacion.saldo_actual = saldos.get(unidad.pk, Decimal("0"))
     moras = resumen_mora(liquidacion.periodo.condominio)
     mora = moras.get(unidad.pk, {})
-    liquidacion.en_mora = liquidacion.saldo_actual > 0 and (
-        mora.get("principal_vencido", Decimal("0")) > 0
-        or mora.get("interes_devengado", Decimal("0")) > 0
-    )
+    liquidacion.en_mora = esta_en_mora(liquidacion.saldo_actual, mora)
     conexion = WebpayConexion.objects.filter(
         condominio=liquidacion.periodo.condominio
     ).first()
@@ -773,10 +771,7 @@ def detalle(request, periodo_id):
             liquidacion.total_abonado = movimiento_boleta["monto_pagado"] if movimiento_boleta else Decimal("0")
             liquidacion.saldo_actual = saldos.get(liquidacion.unidad_id, Decimal("0"))
             mora = moras.get(liquidacion.unidad_id, {})
-            liquidacion.en_mora = liquidacion.saldo_actual > 0 and (
-                mora.get("principal_vencido", Decimal("0")) > 0
-                or mora.get("interes_devengado", Decimal("0")) > 0
-            )
+            liquidacion.en_mora = esta_en_mora(liquidacion.saldo_actual, mora)
         ultimo_periodo = Periodo.objects.filter(
             condominio=periodo.condominio, estado=Periodo.Estado.PUBLICADO
         ).order_by("-anio", "-mes").first()
@@ -1026,10 +1021,7 @@ def detalle(request, periodo_id):
         liq.pagado_calculado = sum((p.monto for p in liq.pagos.all()), Decimal("0"))
         liq.saldo_actual = saldos.get(liq.unidad_id, Decimal("0"))
         mora = moras.get(liq.unidad_id, {})
-        liq.en_mora = liq.saldo_actual > 0 and (
-            mora.get("principal_vencido", Decimal("0")) > 0
-            or mora.get("interes_devengado", Decimal("0")) > 0
-        )
+        liq.en_mora = esta_en_mora(liq.saldo_actual, mora)
         liq.estado_cuenta = "vencido" if liq.saldo_actual > 0 and liq.en_mora else "pendiente" if liq.saldo_actual > 0 else "al_dia"
         total_pagado_periodo += liq.pagado_calculado
         total_saldo_acumulado += liq.saldo_actual
