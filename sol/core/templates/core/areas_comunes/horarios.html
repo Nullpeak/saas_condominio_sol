@@ -612,6 +612,37 @@
 </div>
 
 
+<section class="card border-0 shadow-sm my-4" aria-labelledby="cierres-fecha-heading">
+    <div class="card-body">
+        <div class="mb-3">
+            <h3 class="h5 mb-1" id="cierres-fecha-heading">Cierres por fecha</h3>
+            <p class="text-secondary mb-0">Cierra esta área solo durante un día. El horario semanal seguirá igual y las reservas de esa fecha se cancelarán con aviso al residente.</p>
+        </div>
+        <form method="post" action="{% url 'area_comun_cierre_crear' area.id %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-3"><label class="form-label" for="fecha-cierre">Fecha</label><input class="form-control" id="fecha-cierre" name="fecha" type="date" min="{{ hoy }}" required></div>
+            <div class="col-md-7"><label class="form-label" for="motivo-cierre">Motivo que verá el residente</label><input class="form-control" id="motivo-cierre" name="motivo" maxlength="240" placeholder="Ej.: mantención de piscina" required></div>
+            <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Cerrar fecha</button></div>
+        </form>
+        <div class="table-responsive mt-4">
+            <table class="table align-middle mb-0">
+                <thead><tr><th>Fecha</th><th>Motivo</th><th>Origen</th><th></th></tr></thead>
+                <tbody>
+                    {% for cierre in cierres_fecha %}
+                    <tr>
+                        <td>{{ cierre.fecha|date:"d/m/Y" }}</td>
+                        <td>{{ cierre.motivo }}</td>
+                        <td>{% if cierre.mantenimiento_id %}Mantención programada{% else %}Cierre manual{% endif %}</td>
+                        <td class="text-end">{% if not cierre.mantenimiento_id %}<form method="post" action="{% url 'area_comun_cierre_eliminar' cierre.id %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary" type="submit">Quitar cierre</button></form>{% else %}<span class="small text-secondary">Se gestiona desde Mantenciones</span>{% endif %}</td>
+                    </tr>
+                    {% empty %}<tr><td colspan="4" class="text-secondary">No hay cierres futuros activos para esta área.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+
 <!-- ========================================================= -->
 <!-- MODAL NUEVO / EDITAR -->
 <!-- ========================================================= -->
