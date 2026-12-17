@@ -80,6 +80,11 @@ class RegistroMantenimiento(models.Model):
     elemento = models.ForeignKey(
         ElementoMantenimiento, on_delete=models.CASCADE, related_name="registros"
     )
+    area_comun = models.ForeignKey(
+        "core.AreaComun", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="registros_mantenimiento",
+        help_text="Área que quedará cerrada para reservas durante la fecha del servicio.",
+    )
     tipo_mantenimiento = models.CharField(
         max_length=20,
         choices=TipoMantenimiento.choices,
@@ -116,6 +121,39 @@ class RegistroMantenimiento(models.Model):
             raise ValidationError({
                 "proximo_mantenimiento": "La próxima fecha debe ser igual o posterior a la fecha del servicio."
             })
+        if self.area_comun_id and self.elemento_id:
+            if self.area_comun.condominio_id != self.elemento.condominio_id:
+                raise ValidationError({
+                    "area_comun": "El área común debe pertenecer al mismo condominio que el equipo o servicio."
+                })
+
+
+class CierreAreaComun(models.Model):
+    """Cierre de un área en una fecha específica, manual o por mantenimiento."""
+    area_comun = models.ForeignKey(
+        "core.AreaComun", on_delete=models.CASCADE, related_name="cierres_fecha"
+    )
+    fecha = models.DateField()
+    motivo = models.CharField(max_length=240)
+    activo = models.BooleanField(default=True)
+    mantenimiento = models.OneToOneField(
+        RegistroMantenimiento, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="cierre_reserva_area",
+    )
+    creado_por = models.ForeignKey(
+        "core.Usuario", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="cierres_areas_comunes_creados",
+    )
+    creado = models.DateTimeField(auto_now_add=True)
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "mantenimiento_cierre_area_comun"
+        ordering = ["fecha", "area_comun__nombre"]
+        indexes = [models.Index(fields=["area_comun", "fecha", "activo"])]
+
+    def __str__(self):
+        return f"{self.area_comun} · {self.fecha:%d/%m/%Y}"
 
 
 class DocumentoMantenimiento(models.Model):

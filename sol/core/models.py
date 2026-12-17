@@ -673,6 +673,14 @@ class Reservacion(models.Model):
                 raise ValidationError("Una reserva de área común no lleva invitado.")
             if self.area_comun_id and self.area_comun.capacidad and self.cantidad_personas > self.area_comun.capacidad:
                 raise ValidationError({"cantidad_personas": f"La capacidad máxima del área es de {self.area_comun.capacidad} personas."})
+            if self.area_comun_id and self.fecha_reserva:
+                from mantenimientos.servicios import area_cerrada
+
+                fecha_local = timezone.localtime(self.fecha_reserva).date()
+                if area_cerrada(self.area_comun, fecha_local):
+                    raise ValidationError({
+                        "fecha_reserva": "El área común está cerrada para reservas en la fecha seleccionada."
+                    })
         elif self.tipo_reserva == self.Tipo.INVITADO:
             if not self.nombre_invitado:
                 raise ValidationError("Debes indicar el nombre del invitado.")
