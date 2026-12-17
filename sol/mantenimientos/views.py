@@ -10,9 +10,10 @@ from django.http import FileResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from core.models import Condominio
+from core.models import AreaComun, Condominio
 from core.paginacion import paginar
 from .models import DocumentoMantenimiento, ElementoMantenimiento, RegistroMantenimiento
+from .servicios import sincronizar_cierre_mantenimiento
 from .validators import validar_documento
 
 
@@ -228,6 +229,7 @@ def detalle(request, elemento_id):
         descripcion = request.POST.get("descripcion", "").strip()
         tipo_mantenimiento = request.POST.get("tipo_mantenimiento", "").strip()
         estado = request.POST.get("estado", RegistroMantenimiento.Estado.PROGRAMADO)
+        area_id = request.POST.get("area_comun", "").strip()
         detalle_cierre = request.POST.get("detalle_cierre", "").strip()
         empresa = request.POST.get("empresa", "").strip()
         telefono = request.POST.get("telefono_empresa", "").strip()
@@ -258,6 +260,12 @@ def detalle(request, elemento_id):
             errores.append("Indica si el mantenimiento es preventivo o correctivo.")
         if estado == RegistroMantenimiento.Estado.COMPLETADO and not detalle_cierre:
             errores.append("Al completar el mantenimiento, indica qué trabajo se realizó.")
+        area_comun = None
+        if area_id:
+            try:
+                area_comun = AreaComun.objects.get(pk=int(area_id), condominio=elemento.condominio)
+            except (AreaComun.DoesNotExist, ValueError):
+                errores.append("Selecciona un área común válida de este condominio.")
         if tipo_documento not in DocumentoMantenimiento.Tipo.values:
             errores.append("Selecciona un tipo de documento válido.")
         if len(nombre_documento) > 150:
@@ -277,6 +285,7 @@ def detalle(request, elemento_id):
                 fecha=fecha,
                 descripcion=descripcion,
                 estado=estado,
+                area_comun=area_comun,
                 detalle_cierre=detalle_cierre,
                 empresa=empresa,
                 telefono_empresa=telefono,
@@ -290,6 +299,7 @@ def detalle(request, elemento_id):
             else:
                 with transaction.atomic():
                     registro.save()
+                    reservas_canceladas = sincronizar_cierre_mantenimiento(registro, actor=usuario)
                     for archivo in archivos:
                         documento = DocumentoMantenimiento(
                             registro=registro,
@@ -304,13 +314,17 @@ def detalle(request, elemento_id):
                         elemento.empresa_actual = empresa
                         elemento.telefono_actual = telefono
                         elemento.save(update_fields=["empresa_actual", "telefono_actual", "actualizado"])
-                messages.success(request, "Se guardó el mantenimiento y sus documentos.")
+                texto = "Se guardó el mantenimiento y sus documentos."
+                if reservas_canceladas:
+                    texto += f" Se cancelaron {reservas_canceladas} reserva(s) del área y se notificó a sus residentes."
+                messages.success(request, texto)
                 return redirect("mantenimientos:detalle", elemento_id=elemento.pk)
 
     return render(request, "mantenimientos/detalle.html", {
         "usuario_actual": usuario,
         "elemento": elemento,
-        "registros": elemento.registros.select_related("creado_por").prefetch_related("documentos"),
+        "registros": elemento.registros.select_related("creado_por", "area_comun", "cierre_reserva_area").prefetch_related("documentos"),
+        "areas_comunes": AreaComun.objects.filter(condominio=elemento.condominio, activo=True).order_by("nombre"),
         "errores": errores,
         "datos": request.POST if request.method == "POST" else {
             "empresa": elemento.empresa_actual,
@@ -341,6 +355,7 @@ def editar_registro(request, registro_id):
     errores = []
     datos = request.POST if request.method == "POST" else {
         "fecha": registro.fecha.isoformat(), "estado": registro.estado,
+        "area_comun": str(registro.area_comun_id or ""),
         "tipo_mantenimiento": registro.tipo_mantenimiento,
         "proximo_mantenimiento": registro.proximo_mantenimiento.isoformat() if registro.proximo_mantenimiento else "",
         "empresa": registro.empresa, "telefono_empresa": registro.telefono_empresa,
@@ -358,6 +373,7 @@ def editar_registro(request, registro_id):
             proxima = None
             errores.append("La próxima fecha no es válida.")
         estado = request.POST.get("estado", "")
+        area_id = request.POST.get("area_comun", "").strip()
         tipo_mantenimiento = request.POST.get("tipo_mantenimiento", "").strip()
         descripcion = request.POST.get("descripcion", "").strip()
         detalle_cierre = request.POST.get("detalle_cierre", "").strip()
@@ -372,10 +388,17 @@ def editar_registro(request, registro_id):
             errores.append("Describe el mantenimiento.")
         if estado == RegistroMantenimiento.Estado.COMPLETADO and not detalle_cierre:
             errores.append("Para completar el mantenimiento, indica el trabajo realizado.")
+        area_comun = None
+        if area_id:
+            try:
+                area_comun = AreaComun.objects.get(pk=int(area_id), condominio=registro.elemento.condominio)
+            except (AreaComun.DoesNotExist, ValueError):
+                errores.append("Selecciona un área común válida de este condominio.")
         if fecha and proxima and proxima < fecha:
             errores.append("La próxima fecha debe ser igual o posterior a la fecha del mantenimiento.")
         if not errores:
             registro.fecha = fecha
+            registro.area_comun = area_comun
             registro.tipo_mantenimiento = tipo_mantenimiento
             registro.proximo_mantenimiento = proxima
             registro.estado = estado
@@ -388,8 +411,13 @@ def editar_registro(request, registro_id):
             except ValidationError as error:
                 errores.extend(error.messages)
             else:
-                registro.save()
-                messages.success(request, "Se actualizaron los datos del mantenimiento.")
+                with transaction.atomic():
+                    registro.save()
+                    reservas_canceladas = sincronizar_cierre_mantenimiento(registro, actor=usuario)
+                texto = "Se actualizaron los datos del mantenimiento."
+                if reservas_canceladas:
+                    texto += f" Se cancelaron {reservas_canceladas} reserva(s) del área y se notificó a sus residentes."
+                messages.success(request, texto)
                 return redirect("mantenimientos:detalle", elemento_id=registro.elemento_id)
     return render(request, "mantenimientos/registro_form.html", {
         "registro": registro, "datos": datos, "errores": errores,
@@ -398,6 +426,7 @@ def editar_registro(request, registro_id):
             (RegistroMantenimiento.TipoMantenimiento.PREVENTIVO, "Preventivo"),
             (RegistroMantenimiento.TipoMantenimiento.CORRECTIVO, "Correctivo"),
         ),
+        "areas_comunes": AreaComun.objects.filter(condominio=registro.elemento.condominio, activo=True).order_by("nombre"),
     })
 
 

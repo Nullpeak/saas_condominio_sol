@@ -242,6 +242,16 @@ urlpatterns = [
         area_comun_horarios,
         name="area_comun_horarios"
     ),
+    path(
+        "areas-comunes/<int:area_id>/cierres/nuevo/",
+        area_comun_cierre_crear,
+        name="area_comun_cierre_crear",
+    ),
+    path(
+        "cierres-area-comun/<int:cierre_id>/eliminar/",
+        area_comun_cierre_eliminar,
+        name="area_comun_cierre_eliminar",
+    ),
 
     path(
         "horarios-area-comun/<int:horario_id>/actualizar/",

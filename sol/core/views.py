@@ -37,6 +37,8 @@ from mantenimientos.models import ElementoMantenimiento, RegistroMantenimiento
 from .paginacion import paginar
 from invitaciones.models import Invitacion
 from .servicios import agregar_edificios, cancelar_reservas_fuera_de_horario
+from mantenimientos.models import CierreAreaComun
+from mantenimientos.servicios import crear_cierre_area
 
 from .validators import *
 from .numeracion import FORMATOS_CORTOS, MAX_VIVIENDAS_COMPACTO, nombre_edificio
@@ -3037,6 +3039,7 @@ def area_comun_horarios(request, area_id):
         return redirect("condominios_lista")
 
     horarios = area.horarios.all()
+    cierres_fecha = area.cierres_fecha.filter(activo=True).select_related("mantenimiento").order_by("fecha")
 
     if request.method == "POST":
 
@@ -3133,6 +3136,8 @@ def area_comun_horarios(request, area_id):
                 "condominio": condominio,
                 "area": area,
                 "horarios": horarios,
+                "cierres_fecha": cierres_fecha,
+                "hoy": timezone.localdate().isoformat(),
                 "errores": errores,
                 "datos": request.POST,
             }
@@ -3146,8 +3151,59 @@ def area_comun_horarios(request, area_id):
             "condominio": condominio,
             "area": area,
             "horarios": horarios,
+            "cierres_fecha": cierres_fecha,
+            "hoy": timezone.localdate().isoformat(),
         }
     )
+
+
+@login_required
+@transaction.atomic
+def area_comun_cierre_crear(request, area_id):
+    usuario_actual = obtener_usuario(request)
+    if request.method != "POST" or not puede_gestionar_areas(usuario_actual):
+        return redirect("inicio")
+    area = get_object_or_404(AreaComun.objects.select_for_update().select_related("condominio"), pk=area_id)
+    if not usuario_actual.puede_acceder_condominio(area.condominio_id):
+        return redirect("condominios_lista")
+    fecha_texto = request.POST.get("fecha", "").strip()
+    motivo = request.POST.get("motivo", "").strip()
+    try:
+        fecha_cierre = date.fromisoformat(fecha_texto)
+    except ValueError:
+        messages.error(request, "Indica una fecha válida para el cierre.")
+        return redirect("area_comun_horarios", area_id=area.pk)
+    if fecha_cierre < timezone.localdate():
+        messages.error(request, "El cierre debe corresponder a hoy o a una fecha futura.")
+    elif not motivo:
+        messages.error(request, "Indica el motivo del cierre para informar a los residentes.")
+    elif CierreAreaComun.objects.filter(area_comun=area, fecha=fecha_cierre, activo=True).exists():
+        messages.warning(request, "Esta área ya tiene un cierre activo para esa fecha.")
+    else:
+        _, canceladas = crear_cierre_area(area, fecha_cierre, motivo[:240], actor=usuario_actual)
+        texto = f"Cierre guardado para el {fecha_cierre:%d/%m/%Y}."
+        if canceladas:
+            texto += f" Se cancelaron {canceladas} reserva(s) y se notificó a sus residentes."
+        messages.success(request, texto)
+    return redirect("area_comun_horarios", area_id=area.pk)
+
+
+@login_required
+def area_comun_cierre_eliminar(request, cierre_id):
+    usuario_actual = obtener_usuario(request)
+    if request.method != "POST" or not puede_gestionar_areas(usuario_actual):
+        return redirect("inicio")
+    cierre = get_object_or_404(CierreAreaComun.objects.select_related("area_comun__condominio"), pk=cierre_id)
+    area = cierre.area_comun
+    if not usuario_actual.puede_acceder_condominio(area.condominio_id):
+        return redirect("condominios_lista")
+    if cierre.mantenimiento_id:
+        messages.error(request, "Este cierre depende de una mantención. Edita la mantención para cambiarlo.")
+    else:
+        cierre.activo = False
+        cierre.save(update_fields=["activo", "actualizado"])
+        messages.success(request, "Se quitó el cierre. Las reservas canceladas se mantienen en el historial.")
+    return redirect("area_comun_horarios", area_id=area.pk)
 
 
 # ============================== ACTUALIZAR HORARIO ==============================
@@ -3930,6 +3986,13 @@ def reservacion_disponibilidad(request):
             }
         )
 
+    cierres_data = [
+        {"fecha": cierre.fecha.isoformat(), "motivo": cierre.motivo}
+        for cierre in CierreAreaComun.objects.filter(
+            area_comun=area, activo=True, fecha__range=(lunes, domingo),
+        ).order_by("fecha")
+    ]
+
     # =========================================================
     # RESERVAS EXISTENTES
     # =========================================================
@@ -4040,6 +4103,8 @@ def reservacion_disponibilidad(request):
             },
 
             "horarios": horarios_data,
+
+            "cierres": cierres_data,
 
             "reservaciones": reservaciones_data,
 

@@ -56,6 +56,7 @@
 .bloque-horario:hover{background:#e9f2ff}
 .bloque-horario.disponible{background:#fff}
 .bloque-horario.fuera-horario{background:#f1f3f5;cursor:not-allowed}
+.bloque-horario.cerrado{background:repeating-linear-gradient(135deg,#fff1f0,#fff1f0 7px,#ffe0de 7px,#ffe0de 14px);cursor:not-allowed}
 .bloque-horario.ocupado{background:#fd7e14;cursor:not-allowed}
 .bloque-horario.pasado{background:#e9ecef;cursor:not-allowed}
 
@@ -190,6 +191,7 @@
 
 .leyenda-disponible{background:#fff}
 .leyenda-fuera{background:#f1f3f5}
+.leyenda-cerrado{background:repeating-linear-gradient(135deg,#fff1f0,#fff1f0 4px,#ffe0de 4px,#ffe0de 8px);border-color:#dc3545}
 .leyenda-ocupado{background:#fd7e14}
 
 .leyenda-seleccionado{
@@ -417,11 +419,18 @@
                         </div>
 
                         <div class="leyenda-item">
+                            <span class="leyenda-color leyenda-cerrado"></span>
+                            Cerrado ese día
+                        </div>
+
+                        <div class="leyenda-item">
                             <span class="leyenda-color leyenda-seleccionado"></span>
                             Seleccionado
                         </div>
 
                     </div>
+
+                    <div id="avisos-cierre" class="alert alert-warning py-2 mb-3 d-none" role="status" aria-live="polite"></div>
 
 
                     <div class="agenda-contenedor">
@@ -759,11 +768,13 @@ const reglaConsecutivas=document.getElementById("regla-consecutivas");
 const reglaMaxReservasDia=document.getElementById("regla-max-reservas-dia");
 const mensajeDuracion=document.getElementById("mensaje-duracion");
 const mensajeFormulario=document.getElementById("mensaje-formulario");
+const avisosCierre=document.getElementById("avisos-cierre");
 const opcionesDuracion=document.querySelectorAll(".duracion-opcion");
 
 let semanaActual=obtenerLunes(new Date());
 let horarios=[];
 let reservaciones=[];
+let cierres=[];
 let reglas={};
 let seleccion=null;
 let arrastreReserva=null;
@@ -895,8 +906,10 @@ async function cargarDisponibilidad(){
 
         horarios=datos.horarios||[];
         reservaciones=datos.reservaciones||[];
+        cierres=datos.cierres||[];
         reglas=datos.reglas||{};
 
+        mostrarAvisosCierre();
         actualizarReglas();
         renderizarAgenda();
 
@@ -924,6 +937,29 @@ function formatoFechaAPI(fecha){
     ).padStart(2,"0");
 
     return año+"-"+mes+"-"+dia;
+}
+
+function cierreParaDia(fecha){
+    const clave=typeof fecha==="string"?fecha:formatoFechaAPI(fecha);
+    return cierres.find(function(cierre){return cierre.fecha===clave;})||null;
+}
+
+function mostrarAvisosCierre(){
+    avisosCierre.replaceChildren();
+    if(!cierres.length){
+        avisosCierre.classList.add("d-none");
+        return;
+    }
+    avisosCierre.classList.remove("d-none");
+    const titulo=document.createElement("strong");
+    titulo.textContent="Fechas sin reservas esta semana: ";
+    avisosCierre.appendChild(titulo);
+    cierres.forEach(function(cierre,indice){
+        if(indice)avisosCierre.appendChild(document.createTextNode(" · "));
+        const detalle=document.createElement("span");
+        detalle.textContent=formatearFecha(new Date(cierre.fecha+"T12:00:00"))+" — "+cierre.motivo;
+        avisosCierre.appendChild(detalle);
+    });
 }
 
 function actualizarReglas(){
@@ -1061,6 +1097,16 @@ function renderizarAgenda(){
             );
         }
 
+        const cierre=cierreParaDia(dia);
+        if(cierre){
+            const indicador=document.createElement("span");
+            indicador.className="badge text-bg-danger ms-1";
+            indicador.textContent="Cerrado";
+            celda.appendChild(indicador);
+            celda.title="No disponible: "+cierre.motivo;
+            celda.setAttribute("aria-label",nombresDias[indice]+" "+formatearFecha(dia)+". Cerrado: "+cierre.motivo);
+        }
+
         header.appendChild(celda);
     });
 
@@ -1125,6 +1171,7 @@ function renderizarAgenda(){
         dias.forEach(function(dia,diaIndice){
 
             const bloque=document.createElement("div");
+            const cierreDelDia=cierreParaDia(dia);
 
             bloque.className="bloque-horario";
 
@@ -1197,6 +1244,13 @@ function renderizarAgenda(){
                 );
             }
 
+            if(cierreDelDia){
+                bloque.classList.remove("disponible");
+                bloque.classList.add("cerrado");
+                bloque.title="No disponible este día. Motivo: "+cierreDelDia.motivo;
+                bloque.setAttribute("aria-disabled","true");
+            }
+
             cuerpo.appendChild(bloque);
         });
     }
@@ -1265,6 +1319,7 @@ function iniciarArrastreReserva(event){
     const manilla=event.target.closest(".resize-handle");
     const esDisponible=
         bloque.classList.contains("disponible") &&
+        !bloque.classList.contains("cerrado") &&
         !bloque.classList.contains("ocupado") &&
         !bloque.classList.contains("pasado");
 
@@ -1472,6 +1527,9 @@ function actualizarSeleccion(){
             ) ||
             bloque.classList.contains(
                 "ocupado"
+            ) ||
+            bloque.classList.contains(
+                "cerrado"
             ) ||
             bloque.classList.contains(
                 "pasado"
