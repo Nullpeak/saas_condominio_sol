@@ -240,6 +240,7 @@
             </section>
 
             <!-- ============================== ESTADO ============================== -->
+            {% if usuario_actual.rol == "Super Administrador" %}
             <section class="ec-seccion">
                 <div class="ec-switch">
                     <div>
@@ -253,6 +254,7 @@
                 </div>
                 <div class="ec-inactivo-aviso" id="ecInactivoAviso">Al guardar, el condominio quedará inactivo.</div>
             </section>
+            {% endif %}
 
             <!-- ============================== ATAJOS ============================== -->
             <section class="ec-seccion ec-atajos">
@@ -340,8 +342,10 @@
     const avisoInactivo = document.getElementById("ecInactivoAviso");
     const estabaActivo = {{ condominio.activo|yesno:"true,false" }};
     function actualizarEstado() { avisoInactivo.style.display = estabaActivo && !activo.checked ? "block" : "none"; }
-    activo.addEventListener("change", actualizarEstado);
-    actualizarEstado();
+    if (activo) {   // el interruptor solo existe para el Super Administrador
+        activo.addEventListener("change", actualizarEstado);
+        actualizarEstado();
+    }
 
     // Cambios sin guardar
     const indicador = document.getElementById("ecCambios");

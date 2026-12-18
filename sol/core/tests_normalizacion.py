@@ -131,7 +131,7 @@ class CrearCondominioTests(TestCase):
         Ciudad.objects.create(nombre="Santiago")
         otro = Condominio.objects.create(nombre="Base", direccion="X", ciudad=Ciudad.objects.get(), edificios=1)
         self.admin = Usuario.objects.create(user=user, nombre="A", apellido="B", email="a2@x.cl",
-                                            rol=Usuario.Rol.ADMINISTRADOR, condominio=otro)
+                                            rol=Usuario.Rol.SUPER, condominio=otro)
         self.client.force_login(user)
 
     def test_crea_edificios_y_unidades_como_el_launch(self):
@@ -147,7 +147,6 @@ class CrearCondominioTests(TestCase):
         self.assertEqual([(e.numero_pisos, e.viviendas_por_piso) for e in edificios], [(3, 4), (3, 4)])
         self.assertEqual(Unidad.objects.filter(edificio__condominio=condominio).count(), 24)
         self.assertTrue(Unidad.objects.filter(edificio=edificios[1], numero_unidad="2-34").exists())
-        self.assertTrue(self.admin.condominios_administrados.filter(pk=condominio.pk).exists())
 
     def test_valida_pisos_y_campos_obligatorios(self):
         r = self.client.post(reverse("condominio_crear"), {"nombre": "X", "direccion": "", "ciudad": "Santiago",
@@ -203,7 +202,7 @@ class PortadaCondominioTests(TestCase):
         ciudad = Ciudad.objects.create(nombre="Santiago")
         base = Condominio.objects.create(nombre="Base", direccion="X", ciudad=ciudad, edificios=1)
         admin = Usuario.objects.create(user=User.objects.create_user("a", password="x"), nombre="A", apellido="B",
-                                       email="a@x.cl", rol=Usuario.Rol.ADMINISTRADOR, condominio=base)
+                                       email="a@x.cl", rol=Usuario.Rol.SUPER, condominio=base)
         ajeno = Usuario.objects.create(user=User.objects.create_user("b", password="x"), nombre="C", apellido="D",
                                        email="b@x.cl", rol=Usuario.Rol.ADMINISTRADOR, condominio=base)
         img = BytesIO(); Image.new("RGB", (40, 20), "teal").save(img, "JPEG")

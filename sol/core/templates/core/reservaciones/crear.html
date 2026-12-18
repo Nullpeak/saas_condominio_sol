@@ -5,6 +5,8 @@
 {% block extra_css %}{% include "core/reservaciones/_estilos.html" %}
 <style>
 /* ------------------------------------------------------------ paso 1: áreas */
+.rs-condominio{max-width:420px;margin-bottom:16px}
+.rs-area-op[hidden]{display:none}
 .rs-areas{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .rs-area-op{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s}
 .rs-area-op:hover{border-color:#b7d9cf;background:#fbfdfc}
@@ -128,6 +130,15 @@
 <section class="rs-card">
     <h2><span class="rs-paso">1</span>Elige el área</h2>
     <p class="rs-desc">Solo aparecen las áreas que se pueden reservar.</p>
+    {% if condominios_reserva|length > 1 %}
+    <div class="rs-condominio">
+        <label for="rsCondominio" class="rs-label">Condominio</label>
+        <select id="rsCondominio" class="form-select">
+            {% for c in condominios_reserva %}<option value="{{ c.pk }}" {% if c.pk == condominio_inicial %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+        </select>
+        <div class="form-text">Se muestran solo las áreas y unidades de este condominio.</div>
+    </div>
+    {% endif %}
     <label for="area_comun" class="visually-hidden">Área común</label>
     <select id="area_comun" name="area_comun" class="form-select visually-hidden" required tabindex="-1">
         <option value="">Selecciona un área común</option>
@@ -138,9 +149,8 @@
     {% if areas %}
     <div class="rs-areas" role="radiogroup" aria-label="Área común">
         {% for area in areas %}
-        <button type="button" class="rs-area-op" role="radio" aria-checked="false" data-area="{{ area.id }}">
+        <button type="button" class="rs-area-op" role="radio" aria-checked="false" data-area="{{ area.id }}" data-condominio="{{ area.condominio_id }}">
             <span class="nombre">{{ area.nombre }}</span>
-            {% if condominios|length > 1 %}<span class="cond">{{ area.condominio.nombre }}</span>{% endif %}
             <span class="datos">
                 {% if area.capacidad %}<span>Hasta {{ area.capacidad }} personas</span>{% endif %}
                 {% if area.duracion_maxima %}<span>Máx. {{ area.duracion_maxima }} h</span>{% endif %}
@@ -148,6 +158,7 @@
         </button>
         {% endfor %}
     </div>
+    <div class="rs-sin-horario" id="rsSinAreasCondominio" hidden>Este condominio todavía no tiene áreas comunes disponibles para reservar.</div>
     {% else %}
     <div class="rs-sin-horario">Tu condominio todavía no tiene áreas comunes disponibles para reservar.</div>
     {% endif %}
@@ -216,7 +227,7 @@
                     <label for="unidad" class="rs-label">Unidad</label>
                     <select id="unidad" name="unidad" class="form-select" required>
                         <option value="">Selecciona una unidad</option>
-                        {% for unidad in unidades %}<option value="{{ unidad.id }}" {% if datos.unidad == unidad.id|stringformat:"s" %}selected{% endif %}>{{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}</option>{% endfor %}
+                        {% for unidad in unidades %}<option value="{{ unidad.id }}" data-condominio="{{ unidad.edificio.condominio_id }}" {% if datos.unidad == unidad.id|stringformat:"s" %}selected{% endif %}>{% if condominios_reserva|length > 1 %}{{ unidad.edificio.condominio.nombre }} · {% endif %}{{ unidad.edificio.nombre }} · Unidad {{ unidad.numero_unidad }}</option>{% endfor %}
                     </select>
                     {% if usuario_actual.rol == "Residente" %}<div class="form-text">Tu cuenta tiene más de una unidad; elige para cuál es la reserva.</div>{% endif %}
                 {% endif %}
@@ -1581,6 +1592,50 @@ document.addEventListener("DOMContentLoaded", function(){
         });
     });
     selector.addEventListener("change",marcar);
+
+    // Varios condominios: se muestran solo las áreas y unidades del condominio elegido
+    const condominio=document.getElementById("rsCondominio");
+    if(condominio){
+        const unidad=document.getElementById("unidad");
+        const sinAreas=document.getElementById("rsSinAreasCondominio");
+        const reglas=document.getElementById("reglas-area");
+        function filtrar(){
+            const id=condominio.value;
+            let visibles=0;
+            tarjetas.forEach(function(t){ t.hidden=t.dataset.condominio!==id; if(!t.hidden)visibles++; });
+            if(sinAreas)sinAreas.hidden=visibles>0;
+            // Si el área elegida es de otro condominio, se deja sin elegir (oculta la agenda)
+            const tarjetaElegida=document.querySelector('.rs-area-op[data-area="'+CSS.escape(selector.value||"_")+'"]');
+            if(selector.value && (!tarjetaElegida || tarjetaElegida.dataset.condominio!==id)){
+                selector.value="";
+                selector.dispatchEvent(new Event("change"));
+                if(reglas)reglas.style.display="none";
+                const personas=document.getElementById("cantidad_personas");
+                if(personas)personas.max="1000";
+                const ayuda=document.getElementById("ayuda-capacidad");
+                if(ayuda)ayuda.textContent="Se valida con la capacidad del área.";
+            }
+            if(unidad && unidad.tagName==="SELECT"){
+                Array.prototype.forEach.call(unidad.options,function(o){
+                    if(!o.value)return;
+                    const otro=o.dataset.condominio!==id;
+                    o.hidden=otro; o.disabled=otro;
+                });
+                const elegida=unidad.options[unidad.selectedIndex];
+                if(elegida && elegida.disabled)unidad.value="";
+                const disponibles=Array.prototype.filter.call(unidad.options,function(o){return o.value&&!o.disabled;});
+                if(!unidad.value && disponibles.length===1)unidad.value=disponibles[0].value;
+                unidad.dispatchEvent(new Event("change"));
+            }
+        }
+        condominio.addEventListener("change",filtrar);
+        // Al llegar con un área ya elegida (?area= o tras un error) se usa su condominio
+        selector.addEventListener("change",function(){
+            const t=document.querySelector('.rs-area-op[data-area="'+CSS.escape(selector.value||"_")+'"]');
+            if(t && t.dataset.condominio!==condominio.value){ condominio.value=t.dataset.condominio; filtrar(); }
+        });
+        filtrar();
+    }
     // Tras un error se conserva el área que se había elegido
     if(selector.value)selector.dispatchEvent(new Event("change"));
     marcar();

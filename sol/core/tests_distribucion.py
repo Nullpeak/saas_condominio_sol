@@ -34,7 +34,7 @@ class CrearConDistribucionTests(TestCase):
         Ciudad.objects.create(nombre="Santiago")
         base = Condominio.objects.create(nombre="Base", direccion="X", ciudad=Ciudad.objects.get(), edificios=1)
         Usuario.objects.create(user=user, nombre="A", apellido="B", email="a@x.cl",
-                               rol=Usuario.Rol.ADMINISTRADOR, condominio=base)
+                               rol=Usuario.Rol.SUPER, condominio=base)
         self.client.force_login(user)
 
     def crear(self, distribucion=None, **extra):
@@ -161,7 +161,7 @@ class CompactoMasDeNueveTests(TestCase):
         Ciudad.objects.create(nombre="Santiago")
         base = Condominio.objects.create(nombre="Base", direccion="X", ciudad=Ciudad.objects.get(), edificios=1)
         Usuario.objects.create(user=user, nombre="A", apellido="B", email="a@x.cl",
-                               rol=Usuario.Rol.ADMINISTRADOR, condominio=base)
+                               rol=Usuario.Rol.SUPER, condominio=base)
         self.client.force_login(user)
 
     def datos(self, **extra):

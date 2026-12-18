@@ -87,6 +87,11 @@ def puede_gestionar_condominio(usuario):
     return tiene_rol(usuario, "Super Administrador", "Administrador")
 
 
+def puede_crear_o_desactivar_condominio(usuario):
+    """Dar de alta un condominio o sacarlo de servicio es decisión de la plataforma, no de cada administración."""
+    return es_super_administrador(usuario)
+
+
 def puede_gestionar_areas(usuario):
     return tiene_rol(usuario, "Administrador", "Gestor")
 
@@ -1798,7 +1803,8 @@ def condominio_crear(request):
 
     usuario_actual = obtener_usuario(request)
 
-    if not puede_gestionar_condominio(usuario_actual):
+    if not puede_crear_o_desactivar_condominio(usuario_actual):
+        messages.error(request, "Solo el Super Administrador puede crear condominios.")
         return redirect("condominios_lista")
 
     form = CondominioForm(request.POST or None, request.FILES or None)
@@ -1806,8 +1812,6 @@ def condominio_crear(request):
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
             condominio = crear_condominio(form.cleaned_data)
-            if es_administrador(usuario_actual):
-                usuario_actual.condominios_administrados.add(condominio)
         total = Unidad.objects.filter(edificio__condominio=condominio).count()
         estacionamientos = condominio.estacionamientos.count()
         messages.success(
@@ -1897,7 +1901,11 @@ def condominio_editar(request, condominio_id):
         direccion = request.POST.get("direccion", "").strip()
         ciudad_id = request.POST.get("ciudad", "").strip()
         edificios_texto = request.POST.get("edificios", "").strip()
-        activo = request.POST.get("activo") == "on"
+        # Solo el Super Administrador cambia el estado; para el resto se mantiene el actual
+        if puede_crear_o_desactivar_condominio(usuario_actual):
+            activo = request.POST.get("activo") == "on"
+        else:
+            activo = condominio.activo
         portada = request.FILES.get("portada")
         if portada:
             try:
@@ -4278,6 +4286,7 @@ def reservaciones_lista(request):
             "total_proximas": total_proximas,
             "total_historial": total_historial,
             "total_hoy": total_hoy,
+            "puede_crear_reserva": condominios.exists(),
             "hay_filtros": bool(condominio_filtro or area_filtro or estado_filtro or desde or hasta),
             "puede_gestionar_reservas": puede_gestionar,
             "areas_filtro": areas,
@@ -4294,6 +4303,23 @@ def reservaciones_lista(request):
 
 
 # ============================== CREAR RESERVACIÓN ==============================
+
+def _condominios_para_reservar(usuario, areas, unidades, area_elegida=None):
+    """Condominios entre los que se puede elegir al reservar (los que tienen áreas o unidades)
+    y cuál aparece elegido: el del área ya elegida, el condominio principal o el primero."""
+    ids = set(areas.values_list("condominio_id", flat=True)) | set(
+        unidades.values_list("edificio__condominio_id", flat=True)
+    )
+    condominios = list(Condominio.objects.filter(pk__in=ids).order_by("nombre"))
+    inicial = None
+    if area_elegida and str(area_elegida).isdigit():
+        inicial = areas.filter(pk=int(area_elegida)).values_list("condominio_id", flat=True).first()
+    if inicial is None and usuario.condominio_id in ids:
+        inicial = usuario.condominio_id
+    if inicial is None and condominios:
+        inicial = condominios[0].pk
+    return {"condominios_reserva": condominios, "condominio_inicial": inicial}
+
 
 @login_required
 @transaction.atomic
@@ -4365,7 +4391,9 @@ def reservacion_crear(request):
             "posicion"
         )
 
-    unidades = unidades.filter(activo=True, edificio__activo=True)
+    unidades = unidades.filter(activo=True, edificio__activo=True).select_related(
+        "edificio__condominio"
+    ).order_by("edificio__condominio__nombre", "edificio__nombre", "piso", "posicion")
 
     if request.method == "POST":
 
@@ -4768,6 +4796,7 @@ def reservacion_crear(request):
                 "unidades": unidades,
                 "errores": errores,
                 "datos": request.POST,
+                **_condominios_para_reservar(usuario_actual, areas, unidades, request.POST.get("area_comun")),
             }
         )
 
@@ -4779,6 +4808,7 @@ def reservacion_crear(request):
             "condominios": condominios,
             "areas": areas,
             "unidades": unidades,
+            **_condominios_para_reservar(usuario_actual, areas, unidades, request.GET.get("area")),
         }
     )
 
@@ -5350,7 +5380,9 @@ def landing(request):
 @login_required
 def condominio_cambiar_estado(request, condominio_id):
     usuario = obtener_usuario(request)
-    if request.method != "POST" or not puede_gestionar_condominio(usuario):
+    if request.method != "POST" or not puede_crear_o_desactivar_condominio(usuario):
+        if request.method == "POST":
+            messages.error(request, "Solo el Super Administrador puede desactivar o reactivar condominios.")
         return redirect("condominios_lista")
     condominio = get_object_or_404(Condominio, pk=condominio_id)
     if not usuario.puede_acceder_condominio(condominio.pk):

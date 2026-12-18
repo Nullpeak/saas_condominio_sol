@@ -10,7 +10,7 @@
         <h1>{% if usuario_actual.rol == "Residente" %}Mis reservas{% else %}Reservas del condominio{% endif %}</h1>
         <p>{% if usuario_actual.rol == "Residente" %}Tus reservas de quinchos, salas y otras áreas comunes.{% else %}Próximas reservas de las áreas comunes e historial de las realizadas o canceladas.{% endif %}</p>
     </div>
-    {% if usuario_actual.condominio_id %}<a href="{% url 'reservacion_crear' %}" class="button">+ Nueva reserva</a>{% endif %}
+    {% if puede_crear_reserva %}<a href="{% url 'reservacion_crear' %}" class="button">+ Nueva reserva</a>{% endif %}
 </div>
 
 <div class="rs-barra">
@@ -96,7 +96,7 @@
         {% elif filtro == "proximas" %}
             <h2>No hay reservas próximas</h2>
             <p class="mb-3">{% if usuario_actual.rol == "Residente" %}Cuando reserves un área común aparecerá aquí.{% else %}Cuando los residentes reserven un área común aparecerán aquí.{% endif %}</p>
-            {% if usuario_actual.condominio_id %}<a href="{% url 'reservacion_crear' %}" class="button">+ Nueva reserva</a>{% endif %}
+            {% if puede_crear_reserva %}<a href="{% url 'reservacion_crear' %}" class="button">+ Nueva reserva</a>{% endif %}
         {% else %}
             <h2>El historial está vacío</h2>
             <p class="mb-0">Aquí quedarán las reservas realizadas, canceladas o rechazadas.</p>

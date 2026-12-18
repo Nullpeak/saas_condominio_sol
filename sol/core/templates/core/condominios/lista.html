@@ -10,7 +10,7 @@
             <h1 class="h4 mb-1">Condominios</h1>
             <p class="text-secondary mb-0">Selecciona una comunidad para revisar sus edificios y unidades.</p>
         </div>
-        {% if usuario.rol == "Super Administrador" or usuario.rol == "Administrador" %}<a class="button" href="{% url 'condominio_crear' %}">Crear condominio</a>{% endif %}
+        {% if usuario.rol == "Super Administrador" %}<a class="button" href="{% url 'condominio_crear' %}">Crear condominio</a>{% endif %}
     </div>
 
     <form method="get" class="row g-2 mb-4">
@@ -35,6 +35,7 @@
                             <div class="d-flex flex-wrap gap-2 mt-auto">
                                 <a class="button" href="{% url 'edificios_lista' condominio.id %}">Abrir edificios</a>
                                 <a class="btn btn-outline-secondary" href="{% url 'condominio_editar' condominio.id %}">Editar</a>
+                                {% if usuario.rol == "Super Administrador" %}
                                 <form method="post" action="{% url 'condominio_cambiar_estado' condominio.id %}"
                                       data-confirm-title="{% if condominio.activo %}Desactivar condominio{% else %}Reactivar condominio{% endif %}"
                                       data-confirm-subtitle="{{ condominio.nombre }}"
@@ -44,6 +45,7 @@
                                       data-confirm-tone="{% if condominio.activo %}danger{% else %}success{% endif %}" class="d-inline">
                                     {% csrf_token %}<button class="btn {% if condominio.activo %}btn-outline-danger{% else %}btn-outline-success{% endif %}" type="submit">{% if condominio.activo %}Desactivar{% else %}Reactivar{% endif %}</button>
                                 </form>
+                                {% endif %}
                             </div>
                         </div>
                     </article>
